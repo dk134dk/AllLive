@@ -20,10 +20,43 @@ jobs:
       - name: Setup NuGet
         uses: NuGet/setup-nuget@v2
 
-      - name: Decode certificate
+      - name: Decode certificate and sync thumbprint
+        env:
+          SIGNING_CERTIFICATE: ${{ secrets.SIGNING_CERTIFICATE }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
         run: |
-          $cert = [System.Convert]::FromBase64String("${{ secrets.SIGNING_CERTIFICATE }}")
-          [IO.File]::WriteAllBytes("${{ github.workspace }}\AllLive.UWP\AllLive.UWP_TemporaryKey.pfx", $cert)
+          if ([string]::IsNullOrWhiteSpace($env:SIGNING_CERTIFICATE)) {
+            throw "Missing GitHub secret SIGNING_CERTIFICATE (Base64 of the .pfx file)."
+          }
+          # SIGNING_CERTIFICATE_PASSWORD is optional for backward compatibility:
+          # existing forks may already use a passwordless .pfx in SIGNING_CERTIFICATE.
+
+          $pfxPath = "${{ github.workspace }}\AllLive.UWP\AllLive.UWP_TemporaryKey.pfx"
+          $base64 = $env:SIGNING_CERTIFICATE -replace '\s', ''
+          $certBytes = [System.Convert]::FromBase64String($base64)
+          [IO.File]::WriteAllBytes($pfxPath, $certBytes)
+
+          if ([string]::IsNullOrEmpty($env:SIGNING_CERTIFICATE_PASSWORD)) {
+            $certificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfxPath)
+          } else {
+            $certificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2(
+              $pfxPath,
+              $env:SIGNING_CERTIFICATE_PASSWORD
+            )
+          }
+          if ($certificate.Subject -ne "CN=cyocy") {
+            Write-Warning "Signing certificate subject is $($certificate.Subject), while Package.appxmanifest Publisher is CN=cyocy. Continuing for backward compatibility; MSBuild may reject a mismatched publisher."
+          }
+
+          $projectPath = "${{ github.workspace }}\AllLive.UWP\AllLive.UWP.csproj"
+          $project = Get-Content -LiteralPath $projectPath -Raw
+          $updatedProject = $project -replace '<PackageCertificateThumbprint>[^<]*</PackageCertificateThumbprint>', "<PackageCertificateThumbprint>$($certificate.Thumbprint)</PackageCertificateThumbprint>"
+          if ($updatedProject -eq $project -and $project -notmatch [regex]::Escape($certificate.Thumbprint)) {
+            throw "PackageCertificateThumbprint was not found in AllLive.UWP.csproj."
+          }
+          Set-Content -LiteralPath $projectPath -Value $updatedProject -Encoding UTF8
+          Write-Host "Signing certificate subject: $($certificate.Subject)"
+          Write-Host "PackageCertificateThumbprint updated to: $($certificate.Thumbprint)"
 
       - name: Update version number
         run: |
@@ -41,8 +74,27 @@ jobs:
         run: msbuild AllLive.Core/AllLive.Core.csproj /p:Configuration=Release /p:Platform="Any CPU"
 
       - name: Build UWP
+        env:
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
         run: |
-          msbuild AllLive.UWP/AllLive.UWP.csproj /p:Configuration=Release /p:Platform=x64 /p:AppxBundlePlatforms="x64" /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly /p:AppxPackageSigningEnabled=true /p:PackageCertificateKeyFile="AllLive.UWP_TemporaryKey.pfx"
+          $msbuildArgs = @(
+            "AllLive.UWP/AllLive.UWP.csproj",
+            "/p:Configuration=Release",
+            "/p:Platform=x64",
+            "/p:AppxBundlePlatforms=x64",
+            "/p:AppxBundle=Never",
+            "/p:UapAppxPackageBuildMode=SideloadOnly",
+            "/p:AppxPackageSigningEnabled=true",
+            "/p:GenerateTemporaryStoreCertificate=false",
+            "/p:PackageCertificateKeyFile=AllLive.UWP_TemporaryKey.pfx"
+          )
+          if (-not [string]::IsNullOrEmpty($env:SIGNING_CERTIFICATE_PASSWORD)) {
+            $msbuildArgs += "/p:PackageCertificatePassword=$env:SIGNING_CERTIFICATE_PASSWORD"
+          }
+          & msbuild @msbuildArgs
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -50,5 +102,8 @@ jobs:
           name: AllLive-UWP-x64
           path: |
             AllLive.UWP/AppPackages/**/*.msix
+            AllLive.UWP/AppPackages/**/*.appx
+            AllLive.UWP/AppPackages/**/*.msixbundle
+            AllLive.UWP/AppPackages/**/*.appxbundle
             AllLive.UWP/AppPackages/**/*.cer
           compression-level: 9
