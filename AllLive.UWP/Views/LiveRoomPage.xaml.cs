@@ -54,6 +54,8 @@ namespace AllLive.UWP.Views
         PageArgs pageArgs;
         //当前处于小窗
         private bool isMini = false;
+        // 用户手动隐藏右侧互动栏（与全屏/全窗口的自动隐藏区分，退出全屏后保持隐藏）
+        private bool _rightPanelHidden = false;
         DispatcherTimer timer_focus;
         DispatcherTimer controlTimer;
         
@@ -837,6 +839,9 @@ namespace AllLive.UWP.Views
 
                 liveRoomVM.SiteLogo = siteInfo.Logo;
                 liveRoomVM.SiteName = siteInfo.Name;
+                // 醒目留言为哔哩哔哩专属功能，其他平台接口为空实现，给出明确提示
+                TxtSuperChatEmpty.Visibility = siteInfo.Name == "哔哩哔哩直播"
+                    ? Visibility.Collapsed : Visibility.Visible;
 
                 var data = pageArgs.Data as LiveRoomItem;
                 MessageCenter.ChangeTitle("", pageArgs.Site);
@@ -1379,6 +1384,30 @@ namespace AllLive.UWP.Views
             SetFullScreen(false);
         }
 
+        private void BottomBtnToggleRight_Click(object sender, RoutedEventArgs e)
+        {
+            _rightPanelHidden = !_rightPanelHidden;
+            BottomBtnToggleRight.Label = _rightPanelHidden ? "显示侧栏" : "隐藏侧栏";
+            ApplyRightPanelWidth();
+        }
+
+        private void ApplyRightPanelWidth()
+        {
+            if (_rightPanelHidden)
+            {
+                ColumnRight.Width = new GridLength(0, GridUnitType.Pixel);
+                ColumnRight.MinWidth = 0;
+                GridRight.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                var width = SettingHelper.GetValue<double>(SettingHelper.RIGHT_DETAIL_WIDTH, 280);
+                ColumnRight.Width = new GridLength(width, GridUnitType.Pixel);
+                ColumnRight.MinWidth = 100;
+                GridRight.Visibility = Visibility.Visible;
+            }
+        }
+
         private void PlayBtnExitFullWindow_Click(object sender, RoutedEventArgs e)
         {
             SetFullWindow(false);
@@ -1408,8 +1437,7 @@ namespace AllLive.UWP.Views
             {
                 PlayBtnFullWindow.Visibility = Visibility.Visible;
                 PlayBtnExitFullWindow.Visibility = Visibility.Collapsed;
-                ColumnRight.Width = new GridLength(SettingHelper.GetValue<double>(SettingHelper.RIGHT_DETAIL_WIDTH, 280), GridUnitType.Pixel);
-                ColumnRight.MinWidth = 100;
+                ApplyRightPanelWidth();
                 BottomInfo.Height = GridLength.Auto;
             }
         }
@@ -1437,10 +1465,7 @@ namespace AllLive.UWP.Views
             {
                 PlayBtnFullScreen.Visibility = Visibility.Visible;
                 PlayBtnExitFullScreen.Visibility = Visibility.Collapsed;
-                var width = SettingHelper.GetValue<double>(SettingHelper.RIGHT_DETAIL_WIDTH, 280);
-                ColumnRight.Width = new GridLength(width, GridUnitType.Pixel);
-                //ColumnRight.Width = new GridLength(280, GridUnitType.Pixel);
-                ColumnRight.MinWidth = 100;
+                ApplyRightPanelWidth();
                 BottomInfo.Height = GridLength.Auto;
                 //退出全屏
                 if (view.IsFullScreenMode)

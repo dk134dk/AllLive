@@ -14,7 +14,7 @@ namespace AllLive.UWP.ViewModels
         public RecomendVM()
         {
             List<RecomendItemVM> ls = new List<RecomendItemVM>();
-            foreach (var item in MainVM.Sites)
+            foreach (var item in MainVM.OrderedSites())
             {
                 ls.Add(new RecomendItemVM(item));
             }

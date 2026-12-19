@@ -145,6 +145,19 @@ namespace AllLive.UWP.Views
                 });
             });
 
+            //启动时默认显示
+            cbStartPage.SelectedIndex = SettingHelper.GetValue<int>(SettingHelper.START_PAGE, 0);
+            cbStartPage.Loaded += new RoutedEventHandler((sender, e) =>
+            {
+                cbStartPage.SelectionChanged += new SelectionChangedEventHandler((obj, args) =>
+                {
+                    SettingHelper.SetValue(SettingHelper.START_PAGE, cbStartPage.SelectedIndex);
+                });
+            });
+
+            //平台顺序（推荐/分类页共用，重启后生效）
+            RefreshSiteOrderPanel();
+
             //鼠标侧键返回
             swMouseClosePage.IsOn = SettingHelper.GetValue<bool>(SettingHelper.MOUSE_BACK, true);
             swMouseClosePage.Loaded += new RoutedEventHandler((sender, e) =>
@@ -228,10 +241,60 @@ namespace AllLive.UWP.Views
             RefreshDouyuLoginUI();
 
         }
+        private void RefreshSiteOrderPanel()
+        {
+            SiteOrderPanel.Children.Clear();
+            var ordered = MainVM.OrderedSites();
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                var site = ordered[i];
+                var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                left.Children.Add(new Image
+                {
+                    Width = 20,
+                    Height = 20,
+                    Margin = new Thickness(0, 0, 8, 0),
+                    Source = new Windows.UI.Xaml.Media.Imaging.BitmapImage(new Uri(site.Logo))
+                });
+                left.Children.Add(new TextBlock { Text = site.Name, VerticalAlignment = VerticalAlignment.Center });
+                row.Children.Add(left);
+                var btnUp = new Button { Content = "上移", Margin = new Thickness(4, 0, 0, 0), IsEnabled = i > 0, Tag = i };
+                btnUp.Click += SiteOrderMove_Click;
+                Grid.SetColumn(btnUp, 1);
+                row.Children.Add(btnUp);
+                var btnDown = new Button { Content = "下移", Margin = new Thickness(4, 0, 0, 0), IsEnabled = i < ordered.Count - 1, Tag = i };
+                btnDown.Click += SiteOrderMove_Click;
+                Grid.SetColumn(btnDown, 2);
+                row.Children.Add(btnDown);
+                SiteOrderPanel.Children.Add(row);
+            }
+        }
+
+        private void SiteOrderMove_Click(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            if (btn == null || !(btn.Tag is int)) return;
+            var index = (int)btn.Tag;
+            var delta = btn.Content.ToString() == "上移" ? -1 : 1;
+            var ordered = MainVM.OrderedSites();
+            var target = index + delta;
+            if (target < 0 || target >= ordered.Count) return;
+            var tmp = ordered[index];
+            ordered[index] = ordered[target];
+            ordered[target] = tmp;
+            MainVM.SaveSiteOrder(ordered);
+            RefreshSiteOrderPanel();
+        }
+
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
-            version.Text = $"{SystemInformation.Instance.ApplicationVersion.Major}.{SystemInformation.Instance.ApplicationVersion.Minor}.{SystemInformation.Instance.ApplicationVersion.Build}";
+            var v = SystemInformation.Instance.ApplicationVersion;
+            version.Text = $"{v.Major}.{v.Minor}.{v.Build}.{v.Revision}";
         }
         private void RemoveLiveDanmuWord_Click(object sender, RoutedEventArgs e)
         {

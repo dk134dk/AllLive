@@ -72,7 +72,7 @@ namespace AllLive.UWP.Helper
                     }
                     
                     var result = await InvokeScriptWithTimeoutAsync("eval", new[] { script }, 10);
-                    LogHelper.Log($"[WebViewRunner] JS执行结果: {Truncate(result ?? "null", 100)}", LogType.DEBUG);
+                    LogHelper.Log($"[WebViewRunner] JS执行结果长度: {(result?.Length ?? 0)}", LogType.DEBUG);
                     
                     if (!string.IsNullOrEmpty(result) && result.StartsWith("ERROR:"))
                     {

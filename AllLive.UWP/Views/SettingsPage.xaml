@@ -81,6 +81,46 @@
                         </ComboBox>
                     </Grid>
                     <Grid
+                        Margin="0,8,0,0"
+                        Padding="8,12"
+                        Background="{ThemeResource LayerFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="4">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock>启动时默认显示</TextBlock>
+                            <TextBlock FontSize="12" Foreground="Gray">打开应用后首先打开的页面</TextBlock>
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="cbStartPage"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center">
+                            <ComboBox.Items>
+                                <ComboBoxItem>推荐</ComboBoxItem>
+                                <ComboBoxItem>分类</ComboBoxItem>
+                                <ComboBoxItem>关注</ComboBoxItem>
+                                <ComboBoxItem>历史</ComboBoxItem>
+                                <ComboBoxItem>同步</ComboBoxItem>
+                            </ComboBox.Items>
+                        </ComboBox>
+                    </Grid>
+                    <Grid
+                        Margin="0,8,0,0"
+                        Padding="8,12"
+                        Background="{ThemeResource LayerFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="4">
+                        <StackPanel>
+                            <TextBlock>平台顺序</TextBlock>
+                            <TextBlock
+                                Margin="0,0,0,8"
+                                FontSize="12"
+                                Foreground="Gray">推荐与分类页的平台排列顺序，重启应用后生效</TextBlock>
+                            <StackPanel x:Name="SiteOrderPanel" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid
                         x:Name="SettingsMouseClosePage"
                         Margin="0,8,0,0"
                         Padding="8,12"
@@ -185,6 +225,11 @@
                         BorderThickness="1"
                         CornerRadius="4">
                         <StackPanel Orientation="Horizontal">
+                            <Image
+                                Width="36"
+                                Height="36"
+                                Margin="0,0,12,0"
+                                Source="/Assets/Logo/douyin.png" />
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock>抖音</TextBlock>
                                 <TextBlock
@@ -218,6 +263,11 @@
                         BorderThickness="1"
                         CornerRadius="4">
                         <StackPanel Orientation="Horizontal">
+                            <Image
+                                Width="36"
+                                Height="36"
+                                Margin="0,0,12,0"
+                                Source="/Assets/Logo/douyu.png" />
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock>斗鱼</TextBlock>
                                 <TextBlock

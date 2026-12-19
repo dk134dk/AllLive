@@ -76,6 +76,14 @@ namespace AllLive.UWP.Helper
         /// NavigationView导航栏显示模式
         /// </summary>
         public const string PANE_DISPLAY_MODE = "PaneDisplayMode";
+        /// <summary>
+        /// 启动时默认显示页索引：0推荐 1分类 2关注 3历史 4同步
+        /// </summary>
+        public const string START_PAGE = "StartPage";
+        /// <summary>
+        /// 平台顺序（SiteType 枚举值逗号分隔，如 "1,0,3,2"），推荐/分类页共用
+        /// </summary>
+        public const string SITE_ORDER = "SiteOrder";
 
         /// <summary>
         /// 忽略哔哩哔哩登录提醒

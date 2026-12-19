@@ -897,6 +897,14 @@
                 <CommandBar HorizontalAlignment="Right" DefaultLabelPosition="Right">
 
                     <AppBarButton
+                        x:Name="BottomBtnToggleRight"
+                        Click="BottomBtnToggleRight_Click"
+                        Label="隐藏侧栏">
+                        <AppBarButton.Icon>
+                            <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE8A0;" />
+                        </AppBarButton.Icon>
+                    </AppBarButton>
+                    <AppBarButton
                         x:Name="BottomBtnShare"
                         Click="BottomBtnShare_Click"
                         Label="分享">
@@ -1031,6 +1039,14 @@
                                 <TextBlock FontSize="15">
                                     醒目留言<Run Text="{x:Bind Path=liveRoomVM.SuperChatMessages.Count, Mode=OneWay, Converter={StaticResource countTextConvert}}" /></TextBlock>
                             </PivotItem.Header>
+                            <Grid>
+                                <TextBlock
+                                    x:Name="TxtSuperChatEmpty"
+                                    Margin="12"
+                                    Foreground="Gray"
+                                    Text="暂无醒目留言（该功能为哔哩哔哩专属，斗鱼/虎牙/抖音暂不支持）"
+                                    TextWrapping="Wrap"
+                                    Visibility="Collapsed" />
                             <ListView ItemsSource="{x:Bind Path=liveRoomVM.SuperChatMessages}" SelectionMode="None">
                                 <ListView.ItemContainerStyle>
                                     <Style TargetType="ListViewItem">
@@ -1090,6 +1106,7 @@
                                 </ListView.ItemTemplate>
 
                             </ListView>
+                            </Grid>
                         </PivotItem>
                         <PivotItem Margin="0">
                             <PivotItem.Header>

@@ -63,10 +63,13 @@ namespace AllLive.UWP.Helper
                     Layout = "${longdate}|${level:uppercase=true}|${logger}|${threadid}|${message}|${exception:format=StackTrace}"
                 };
                 config.AddRule(LogLevel.Info, LogLevel.Info, logfile);
+#if DEBUG
                 config.AddRule(LogLevel.Debug, LogLevel.Debug, logfile);
+#endif
                 config.AddRule(LogLevel.Error, LogLevel.Error, logfile);
                 config.AddRule(LogLevel.Fatal, LogLevel.Fatal, logfile);
                 NLog.LogManager.Configuration = config;
+                CleanupOldLogs(storageFolder.Path);
             }
             Debug.WriteLine("[" + LogType.INFO.ToString() + "]" + message);
             switch (type)
@@ -87,6 +90,35 @@ namespace AllLive.UWP.Helper
                     break;
             }
         }
+        private static bool _cleanupStarted = false;
+        /// <summary>删除 7 天前的按天日志文件，避免长期累积（后台执行，失败忽略）。</summary>
+        private static void CleanupOldLogs(string localFolderPath)
+        {
+            if (_cleanupStarted) return;
+            _cleanupStarted = true;
+            Task.Run(() =>
+            {
+                try
+                {
+                    var dir = System.IO.Path.Combine(localFolderPath, "log");
+                    if (!System.IO.Directory.Exists(dir)) return;
+                    var cutoff = DateTime.Now.Date.AddDays(-7);
+                    foreach (var file in System.IO.Directory.GetFiles(dir, "*.log"))
+                    {
+                        DateTime fileDate;
+                        var name = System.IO.Path.GetFileNameWithoutExtension(file);
+                        if (DateTime.TryParseExact(name, "yyyyMMdd", null,
+                                System.Globalization.DateTimeStyles.None, out fileDate)
+                            && fileDate < cutoff)
+                        {
+                            try { System.IO.File.Delete(file); } catch { }
+                        }
+                    }
+                }
+                catch { }
+            });
+        }
+
         public static bool IsNetworkError(Exception ex)
         {
             if (ex.HResult == -2147012867 || ex.HResult == -2147012889)

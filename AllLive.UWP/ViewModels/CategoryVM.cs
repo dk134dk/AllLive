@@ -15,7 +15,7 @@ namespace AllLive.UWP.ViewModels
         public CategoryVM()
         {
             List<CategoryItemVM> ls = new List<CategoryItemVM>();
-            foreach (var item in MainVM.Sites)
+            foreach (var item in MainVM.OrderedSites())
             {
                 ls.Add(new CategoryItemVM(item));
             }

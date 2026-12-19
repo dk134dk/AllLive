@@ -139,9 +139,25 @@ namespace AllLive.UWP
 
         }
 
+        private bool _startPageApplied = false;
         private void navigationView_Loaded(object sender, RoutedEventArgs e)
         {
             navigationView.IsPaneOpen = false;
+            if (_startPageApplied) return;
+            _startPageApplied = true;
+            // 启动时默认显示页（设置中可改，默认推荐保持原行为）
+            var startIndex = SettingHelper.GetValue<int>(SettingHelper.START_PAGE, 0);
+            var tags = new[] { "RecomendPage", "CategoryPage", "FavoritePage", "HistoryPage", "SyncPage" };
+            if (startIndex <= 0 || startIndex >= tags.Length) return;
+            foreach (var obj in navigationView.MenuItems)
+            {
+                var item = obj as Microsoft.UI.Xaml.Controls.NavigationViewItem;
+                if (item != null && item.Tag != null && item.Tag.ToString() == tags[startIndex])
+                {
+                    navigationView.SelectedItem = item;
+                    break;
+                }
+            }
         }
 
         private async Task CheckUpdate()

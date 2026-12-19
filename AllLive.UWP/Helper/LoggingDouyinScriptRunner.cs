@@ -27,7 +27,7 @@ namespace AllLive.UWP.Helper
         public async Task<string> GenerateABogusAsync(string queryString, string userAgent)
         {
             var result = await _inner.GenerateABogusAsync(queryString, userAgent).ConfigureAwait(false);
-            LogHelper.Log("DouyinScript a_bogus result: " + (result ?? string.Empty), LogType.DEBUG);
+            LogHelper.Log("DouyinScript a_bogus length: " + (result?.Length ?? 0), LogType.DEBUG);
             return result;
         }
 
