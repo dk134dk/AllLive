@@ -167,7 +167,7 @@ namespace AllLive.UWP.Controls
                 txtStatus.Text = "已确认，正在换取播放 Cookie...";
                 await DouyuAccount.Instance.ApplyQrCredentialsAsync(_session.Did, _session.Ltp0);
                 LoginSuccess = true;
-                Utils.ShowMessageToast("斗鱼登录成功");
+                Helper.Utils.ShowMessageToast("斗鱼登录成功");
                 this.Hide();
             }
             catch (Exception ex)
@@ -178,7 +178,7 @@ namespace AllLive.UWP.Controls
                 if (DouyuAccount.Instance.HasRenewalCredential)
                 {
                     LoginSuccess = true;
-                    Utils.ShowMessageToast("斗鱼登录成功（播放 Cookie 将自动续期）");
+                    Helper.Utils.ShowMessageToast("斗鱼登录成功（播放 Cookie 将自动续期）");
                     this.Hide();
                 }
                 else
@@ -205,7 +205,7 @@ namespace AllLive.UWP.Controls
             {
                 await DouyuAccount.Instance.SetCookieAsync(cookie);
                 LoginSuccess = true;
-                Utils.ShowMessageToast("斗鱼登录成功");
+                Helper.Utils.ShowMessageToast("斗鱼登录成功");
                 this.Hide();
             }
             catch (Exception ex)
