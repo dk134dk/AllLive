@@ -89,7 +89,9 @@ namespace AllLive.UWP
             _ = BiliAccount.Instance.InitLoginInfo();
             DouyinAccount.Instance.InitLoginInfo();
             DouyuAccount.Instance.InitLoginInfo();
-            _ = CheckUpdate();
+            // 自编译侧载版不走应用商店，禁用更新检测（CheckUpdate 代码保留，
+            // 如需恢复取消下一行注释即可）
+            // _ = CheckUpdate();
         }
 
         private void NavigationView_SelectionChanged(Microsoft.UI.Xaml.Controls.NavigationView sender, Microsoft.UI.Xaml.Controls.NavigationViewSelectionChangedEventArgs args)

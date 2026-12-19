@@ -38,7 +38,8 @@ namespace AllLive.Core.Danmaku
         /// </summary>
         public static Action<string> OnDiagnostic { get; set; }
 
-        private readonly HashSet<string> _diagnosedTypes = new HashSet<string>();
+        // 跨房间/跨实例共享，避免每次切房重连都重复记录同一批未知 type
+        private static readonly HashSet<string> _diagnosedTypes = new HashSet<string>();
         private int _diagnosedSuperChatCount = 0;
         private int _diagnosedChatFieldCount = 0;
         private readonly string ServerUrl = "wss://danmuproxy.douyu.com:8506";
@@ -142,6 +143,18 @@ namespace AllLive.Core.Danmaku
                             GetString(json, "content", "txt", "msg"),
                             GetInt(json, "exp", "price", "gc"));
                     }
+                    else if (type == "comm_chatmsg")
+                    {
+                        // 2026-12-20 实机日志发现：带 cprice/crealPrice/csuperScreen 的
+                        // 付费弹幕类型，chatmsg 为嵌套的普通弹幕对象。按高能弹幕处理。
+                        var nested = json["chatmsg"] as JObject;
+                        DiagnoseSuperChat("comm_chatmsg", json);
+                        EmitSuperChat(
+                            nested != null ? GetString(nested, "nn") : GetString(json, "nn", "sn"),
+                            nested != null ? GetString(nested, "ic") : GetString(json, "ic"),
+                            nested != null ? GetString(nested, "txt") : GetString(json, "txt", "txt1", "content"),
+                            GetInt(json, "crealPrice", "cprice", "exp"));
+                    }
                     else if (!string.IsNullOrEmpty(type))
                     {
                         DiagnoseUnknownType(type, json);
@@ -234,7 +247,8 @@ namespace AllLive.Core.Danmaku
             _diagnosedSuperChatCount++;
             Diagnostic(
                 $"[DouyuDanmaku] 高能/超级弹幕命中 source={source} hl={GetString(json, "hl")} " +
-                $"cmt={GetString(json, "cmt")} exp={GetString(json, "exp")} " +
+                "cmt={GetString(json, "cmt")} exp={GetString(json, "exp")} " +
+                $"cprice={GetString(json, "cprice")} crealPrice={GetString(json, "crealPrice")} " +
                 $"fields={string.Join(",", json.Properties().Select(p => p.Name))}");
         }
 
@@ -257,11 +271,28 @@ namespace AllLive.Core.Danmaku
                 $"fields={string.Join(",", json.Properties().Select(p => p.Name))}");
         }
 
+        // 已知无需处理的消息类型（登录/进房/礼物/活动/心跳等），不记诊断日志
+        private static readonly HashSet<string> _ignoredTypes = new HashSet<string>
+        {
+            "loginres", "uenter", "dgb", "spbc", "mrkl", "oni", "oun", "dfnum",
+            "pingreq", "keeplive", "joingroup", "rss", "bc_buy_deserve",
+            "onlinegift", "ggbb", "ranklist", "rankup", "noble_num_info",
+        };
+
         private void DiagnoseUnknownType(string type, JObject json)
         {
+            if (_ignoredTypes.Contains(type)
+                || type.StartsWith("act", StringComparison.Ordinal)
+                || type.EndsWith("_session", StringComparison.Ordinal)
+                || type.EndsWith("_hint", StringComparison.Ordinal)
+                || type.EndsWith("_update", StringComparison.Ordinal)
+                || type.EndsWith("_info", StringComparison.Ordinal))
+            {
+                return;
+            }
             lock (_diagnosedTypes)
             {
-                if (_diagnosedTypes.Contains(type) || _diagnosedTypes.Count >= 30)
+                if (_diagnosedTypes.Contains(type) || _diagnosedTypes.Count >= 15)
                 {
                     return;
                 }

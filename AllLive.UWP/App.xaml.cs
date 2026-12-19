@@ -41,6 +41,17 @@ namespace AllLive.UWP
             }
 
             App.Current.UnhandledException += App_UnhandledException;
+            System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (sender, args) =>
+            {
+                try
+                {
+                    LogHelper.Log("Unobserved task exception", LogType.ERROR, args.Exception);
+                }
+                catch (Exception)
+                {
+                }
+                args.SetObserved();
+            };
             this.Suspending += OnSuspending;
         }
 
