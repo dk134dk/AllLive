@@ -102,8 +102,6 @@ jobs:
           name: AllLive-UWP-x64
           path: |
             AllLive.UWP/AppPackages/**/*.msix
-            AllLive.UWP/AppPackages/**/*.appx
-            AllLive.UWP/AppPackages/**/*.msixbundle
-            AllLive.UWP/AppPackages/**/*.appxbundle
             AllLive.UWP/AppPackages/**/*.cer
+            AllLive.UWP/AppPackages/**/Dependencies/x64/*.appx
           compression-level: 9
