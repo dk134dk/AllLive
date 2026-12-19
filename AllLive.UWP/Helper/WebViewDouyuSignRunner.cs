@@ -1,4 +1,4 @@
-using AllLive.Core.Helper;
+﻿using AllLive.Core.Helper;
 using System;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -46,7 +46,7 @@ namespace AllLive.UWP.Helper
                     return string.Empty;
                 }
 
-                var did = "10000000000000000000000000001501";
+                var did = DouyuSignHelper.DeviceId;
                 var time = AllLive.Core.Helper.Utils.GetTimestamp();
 
                 return await RunOnUiThreadAsync(async () =>
@@ -70,7 +70,7 @@ namespace AllLive.UWP.Helper
                     var escapedRid = EscapeJsString(rid);
                     var script = $"(function(){{ try {{ return sign('{escapedRid}','{did}','{time}'); }} catch(e) {{ return \"ERROR:\" + e.message; }} }})()";
                     var result = await InvokeScriptWithTimeoutAsync("eval", new[] { script }, 10);
-                    LogHelper.Log("WebViewDouyuSignRunner result: " + (result ?? string.Empty), LogType.DEBUG);
+                    LogHelper.Log("WebViewDouyuSignRunner result length: " + (result?.Length ?? 0), LogType.DEBUG);
                     return result ?? string.Empty;
                 }).ConfigureAwait(false);
             }

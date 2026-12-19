@@ -233,12 +233,15 @@ namespace AllLive.Core
         }
 
         /// <summary>
-        /// 请求 getH5PlayV1 取流接口。斗鱼 H5 流地址带 wsAuth 短签名(5 分钟)，
-        /// 失败重试时强制刷新加密描述符重新签名。
+        /// 取流：先走 getH5PlayV1（getEncryption 描述符 + MD5 签名），
+        /// 失败时回退到手机端 Simple Live 同款的旧接口 getH5Play
+        /// （homeH5Enc 脚本 + ub98484234 签名，经 App 层 WebView 执行）。
+        /// 两条链路都失败时把各自的错误码/信息拼进异常，方便日志定位，
+        /// 不再只抛一句无细节的“取流请求失败”。
         /// </summary>
         private async Task<JObject> RequestPlayData(string rid, int rate = -1, string cdn = "", bool forceRefresh = false)
         {
-            Exception lastError = null;
+            Exception v1Error = null;
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 try
@@ -248,25 +251,72 @@ namespace AllLive.Core
                         $"https://www.douyu.com/lapi/live/getH5PlayV1/{rid}",
                         form,
                         DouyuSignHelper.RequestHeaders(rid));
-                    var obj = JObject.Parse(result);
-                    var errorCode = obj["error"]?.ToObject<int>() ?? obj["code"]?.ToObject<int>() ?? -1;
-                    if (errorCode != 0)
-                    {
-                        throw new Exception($"斗鱼取流接口返回错误 {errorCode}: {obj["msg"]}");
-                    }
-                    var data = obj["data"] as JObject;
-                    if (data == null)
-                    {
-                        throw new Exception("斗鱼取流接口响应缺少 data");
-                    }
-                    return data;
+                    return ParsePlayResponse(result, "getH5PlayV1");
                 }
                 catch (Exception ex)
                 {
-                    lastError = ex;
+                    v1Error = ex;
                 }
             }
-            throw new Exception("斗鱼取流请求失败", lastError);
+
+            try
+            {
+                return await RequestPlayDataH5(rid, rate, cdn);
+            }
+            catch (Exception h5Error)
+            {
+                throw new Exception(
+                    $"斗鱼取流请求失败: getH5PlayV1[{v1Error?.Message}] getH5Play[{h5Error.Message}]",
+                    h5Error);
+            }
+        }
+
+        /// <summary>
+        /// 手机端同款取流：拉 homeH5Enc 签名脚本，用 ub98484234(rid, did, tt)
+        /// 生成签名参数后 POST getH5Play。did 与请求 Cookie 身份一致
+        /// （登录态为 acf_did，见 DouyuSignHelper.DeviceId）。
+        /// </summary>
+        private async Task<JObject> RequestPlayDataH5(string rid, int rate, string cdn)
+        {
+            var scriptJson = await HttpUtil.GetString(
+                $"https://www.douyu.com/swf_api/homeH5Enc?rids={rid}",
+                DouyuSignHelper.RequestHeaders(rid));
+            var scriptObj = JObject.Parse(scriptJson);
+            var script = (scriptObj["data"] as JObject)?["room" + rid]?.ToString();
+            if (string.IsNullOrEmpty(script))
+            {
+                throw new Exception("homeH5Enc 未返回签名脚本");
+            }
+            var signed = await DouyuSignRuntime.Current.GenerateSignAsync(script, rid);
+            if (string.IsNullOrEmpty(signed) || signed.StartsWith("ERROR:", StringComparison.Ordinal))
+            {
+                throw new Exception("ub98484234 签名执行失败: " + (signed ?? "空结果"));
+            }
+            var form = signed
+                + "&cdn=" + Uri.EscapeDataString(cdn ?? string.Empty)
+                + "&rate=" + rate
+                + "&ver=Douyu_223061205&iar=1&ive=1&hevc=0&fa=0";
+            var result = await HttpUtil.PostFormUrlEncodedString(
+                $"https://www.douyu.com/lapi/live/getH5Play/{rid}",
+                form,
+                DouyuSignHelper.RequestHeaders(rid));
+            return ParsePlayResponse(result, "getH5Play");
+        }
+
+        private static JObject ParsePlayResponse(string result, string apiName)
+        {
+            var obj = JObject.Parse(result);
+            var errorCode = obj["error"]?.ToObject<int>() ?? obj["code"]?.ToObject<int>() ?? -1;
+            if (errorCode != 0)
+            {
+                throw new Exception($"{apiName} 返回错误 {errorCode}: {obj["msg"]}");
+            }
+            var data = obj["data"] as JObject;
+            if (data == null)
+            {
+                throw new Exception(apiName + " 响应缺少 data");
+            }
+            return data;
         }
 
         private static List<string> ParseCdnCodes(JObject data)
