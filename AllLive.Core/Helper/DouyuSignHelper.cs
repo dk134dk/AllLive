@@ -1,6 +1,7 @@
-using Newtonsoft.Json.Linq;
+﻿using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -191,17 +192,57 @@ namespace AllLive.Core.Helper
             return string.Join("; ", fields);
         }
 
+        private static long ParseLongToken(JToken token)
+        {
+            if (token == null) return 0;
+            long value;
+            if (long.TryParse(token.ToString().Trim(), out value)) return value;
+            double d;
+            if (double.TryParse(token.ToString().Trim(), out d)) return (long)d;
+            return 0;
+        }
+
+        /// <summary>expire_at 可能是秒、毫秒或字符串数字，统一归一化为秒。</summary>
+        private static long NormalizeExpireAtSeconds(JObject key)
+        {
+            var raw = ParseLongToken(key?["expire_at"]);
+            if (raw > 100000000000L) return raw / 1000; // 毫秒
+            return raw;
+        }
+
         private static bool IsEncryptionKeyUsable(JObject key, long nowSeconds, int safetySeconds = ExpirySafetySeconds)
         {
             if (key == null) return false;
-            var expiresAt = key["expire_at"]?.ToObject<long>() ?? 0;
-            var encTime = key["enc_time"]?.ToObject<long>() ?? 0;
-            return expiresAt > nowSeconds + safetySeconds
+            var expiresAt = NormalizeExpireAtSeconds(key);
+            var encTime = ParseLongToken(key["enc_time"]);
+            // expire_at 缺失/为 0 时不直接判死：描述符本身可能仍可用，
+            // 交给 getH5PlayV1 返回结果判断；明确已过期才拒绝。
+            var notExpired = expiresAt == 0 || expiresAt > nowSeconds + safetySeconds;
+            return notExpired
                 && encTime > 0
-                && encTime <= 16
+                && encTime <= 100
                 && !string.IsNullOrEmpty(key["key"]?.ToString())
                 && !string.IsNullOrEmpty(key["rand_str"]?.ToString())
                 && !string.IsNullOrEmpty(key["enc_data"]?.ToString());
+        }
+
+        /// <summary>描述符校验失败时的安全摘要：不含 key/rand_str/enc_data 的值。</summary>
+        private static string DescribeEncryptionResponse(JObject root, JObject data, string did)
+        {
+            var keys = data == null ? "(no data)" : string.Join(",", data.Properties().Select(p => p.Name));
+            var didKind = string.IsNullOrEmpty(did) ? "empty"
+                : (did.Length == 32 && did.All(Uri.IsHexDigit) ? "32hex" : "len" + did.Length);
+            return "error=" + (root?["error"]?.ToString() ?? "?")
+                + " code=" + (root?["code"]?.ToString() ?? "?")
+                + " msg=" + (root?["msg"]?.ToString() ?? root?["message"]?.ToString() ?? "?")
+                + " dataKeys=[" + keys + "]"
+                + " expire_at=" + (data?["expire_at"]?.ToString() ?? "?")
+                + " enc_time=" + (data?["enc_time"]?.ToString() ?? "?")
+                + " is_special=" + (data?["is_special"]?.ToString() ?? "?")
+                + " hasKey=" + (!string.IsNullOrEmpty(data?["key"]?.ToString()))
+                + " hasRand=" + (!string.IsNullOrEmpty(data?["rand_str"]?.ToString()))
+                + " hasEncData=" + (!string.IsNullOrEmpty(data?["enc_data"]?.ToString()))
+                + " did=" + didKind;
         }
 
         private static async Task EnsureEncryptionKeyAsync(bool forceRefresh = false)
@@ -234,10 +275,11 @@ namespace AllLive.Core.Helper
                     ApiGetEncryption,
                     RequestHeaders(),
                     new Dictionary<string, string> { { "did", did } }).ConfigureAwait(false);
-                var data = JObject.Parse(json)?["data"] as JObject;
+                var root = JObject.Parse(json);
+                var data = root?["data"] as JObject;
                 if (data == null || !IsEncryptionKeyUsable(data, NowSeconds()))
                 {
-                    throw new Exception("斗鱼加密描述符无效或已过期");
+                    throw new Exception("斗鱼加密描述符无效或已过期: " + DescribeEncryptionResponse(root, data, did));
                 }
                 _encKey = data;
                 _encKeyDeviceId = did;

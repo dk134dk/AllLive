@@ -1,6 +1,7 @@
 ﻿using AllLive.Core.Helper;
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Windows.ApplicationModel.Core;
@@ -16,6 +17,7 @@ namespace AllLive.UWP.Helper
     {
         private readonly CoreDispatcher _dispatcher;
         private readonly object _initSync = new object();
+        private readonly SemaphoreSlim _execSync = new SemaphoreSlim(1, 1);
 
         private bool _initialized;
         private Task _initializationTask;
@@ -35,43 +37,72 @@ namespace AllLive.UWP.Helper
             return ExecuteInternalAsync(html, rid, retryOnFailure: true);
         }
 
+        // CryptoJS.MD5 最小 shim：斗鱼签名脚本只用到 CryptoJS.MD5(x).toString()。
+        // 自行实现的紧凑 MD5（已用标准向量验证），避免引入整套 CryptoJS。
+        private const string Md5ShimScript = @"
+var CryptoJS={MD5:function(input){return{toString:function(){return __md5hex(String(input));}};}};
+function __md5hex(s){
+ function rl(v,c){return (v<<c)|(v>>>(32-c));}
+ function add(x,y){var l=(x&0xffff)+(y&0xffff);var m=(x>>16)+(y>>16)+(l>>16);return (m<<16)|(l&0xffff);}
+ var K=[],S=[7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21];
+ for(var i=0;i<64;i++)K[i]=Math.floor(Math.abs(Math.sin(i+1))*4294967296);
+ var bytes=[];var utf=unescape(encodeURIComponent(s));
+ for(i=0;i<utf.length;i++)bytes.push(utf.charCodeAt(i));
+ var bitLen=bytes.length*8;bytes.push(0x80);
+ while(bytes.length%64!==56)bytes.push(0);
+ for(i=0;i<8;i++)bytes.push(Math.floor(bitLen/Math.pow(2,8*i))%256);
+ var a0=0x67452301,b0=0xefcdab89|0,c0=0x98badcfe|0,d0=0x10325476;
+ for(var off=0;off<bytes.length;off+=64){
+  var M=[];for(i=0;i<16;i++)M[i]=bytes[off+i*4]|(bytes[off+i*4+1]<<8)|(bytes[off+i*4+2]<<16)|(bytes[off+i*4+3]<<24);
+  var A=a0,B=b0,C=c0,D=d0;
+  for(i=0;i<64;i++){var F,g;
+   if(i<16){F=(B&C)|(~B&D);g=i;}
+   else if(i<32){F=(D&B)|(~D&C);g=(5*i+1)%16;}
+   else if(i<48){F=B^C^D;g=(3*i+5)%16;}
+   else{F=C^(B|~D);g=(7*i)%16;}
+   var tmp=D;D=C;C=B;
+   B=add(B,rl(add(add(A,F),add(K[i],M[g])),S[i]));
+   A=tmp;
+  }
+  a0=add(a0,A);b0=add(b0,B);c0=add(c0,C);d0=add(d0,D);
+ }
+ function hex(v){var out='';for(var i=0;i<4;i++){var b=(v>>(i*8))&0xff;out+=('0'+b.toString(16)).slice(-2);}return out;}
+ return hex(a0)+hex(b0)+hex(c0)+hex(d0);
+}
+";
+
         private async Task<string> ExecuteInternalAsync(string html, string rid, bool retryOnFailure)
         {
+            await _execSync.WaitAsync().ConfigureAwait(false);
+            var releasedForRetry = false;
             try
             {
                 await EnsureInitializedAsync().ConfigureAwait(false);
 
                 if (string.IsNullOrEmpty(html) || string.IsNullOrEmpty(rid))
                 {
-                    return string.Empty;
+                    return "ERROR:签名脚本或房间号为空";
                 }
 
                 var did = DouyuSignHelper.DeviceId;
-                var time = AllLive.Core.Helper.Utils.GetTimestamp();
+                var time = AllLive.Core.Helper.Utils.GetTimestamp().ToString();
 
                 return await RunOnUiThreadAsync(async () =>
                 {
-                    LogHelper.Log("WebViewDouyuSignRunner eval html", LogType.DEBUG);
-                    await InvokeScriptWithTimeoutAsync("eval", new[] { html }, 10);
-                    var jsCode = await InvokeScriptWithTimeoutAsync("eval", new[] { "ub98484234()" }, 10);
-                    if (string.IsNullOrEmpty(jsCode))
-                    {
-                        return string.Empty;
-                    }
-
-                    var v = Regex.Match(jsCode, @"v=(\d+)").Groups[1].Value;
-                    var rb = AllLive.Core.Helper.Utils.ToMD5(rid + did + time + v);
-
-                    var jsCode2 = Regex.Replace(jsCode, @"return rt;}\);?", "return rt;}");
-                    jsCode2 = Regex.Replace(jsCode2, @"\(function \(", "function sign(");
-                    jsCode2 = Regex.Replace(jsCode2, @"CryptoJS\.MD5\(cb\)\.toString\(\)", $@"""{rb}""");
-                    await InvokeScriptWithTimeoutAsync("eval", new[] { jsCode2 }, 10);
-
-                    var escapedRid = EscapeJsString(rid);
-                    var script = $"(function(){{ try {{ return sign('{escapedRid}','{did}','{time}'); }} catch(e) {{ return \"ERROR:\" + e.message; }} }})()";
-                    var result = await InvokeScriptWithTimeoutAsync("eval", new[] { script }, 10);
+                    // 不用 InvokeScriptAsync("eval", html)：UWP WebView 对 eval 大段
+                    // 脚本会抛 0x80020101。改为 NavigateToString 把 MD5 shim +
+                    // 斗鱼脚本 + 包装函数作为页面脚本注入，导航完成后再直接
+                    // InvokeScriptAsync 调用包装函数，JS 异常在包装层捕获回传。
+                    var safeScript = Regex.Replace(html, "</script", "<\\/script", RegexOptions.IgnoreCase);
+                    var page = "<html><head><meta charset='utf-8'></head><body><script>"
+                        + Md5ShimScript
+                        + safeScript
+                        + "\nfunction douyuSign(rid,did,tt){try{return String(ub98484234(rid,did,tt));}catch(e){return 'ERROR:'+(e&&e.message?e.message:e);}}"
+                        + "</script></body></html>";
+                    await NavigateToStringAndWaitAsync(page);
+                    var result = await InvokeScriptWithTimeoutAsync("douyuSign", new[] { rid, did, time }, 10);
                     LogHelper.Log("WebViewDouyuSignRunner result length: " + (result?.Length ?? 0), LogType.DEBUG);
-                    return result ?? string.Empty;
+                    return string.IsNullOrEmpty(result) ? "ERROR:签名结果为空" : result;
                 }).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -80,12 +111,48 @@ namespace AllLive.UWP.Helper
                 {
                     LogHelper.Log("WebViewDouyuSignRunner recoverable error, resetting WebView", LogType.DEBUG);
                     await ResetWebViewAsync().ConfigureAwait(false);
+                    releasedForRetry = true;
+                    _execSync.Release();
                     return await ExecuteInternalAsync(html, rid, retryOnFailure: false).ConfigureAwait(false);
                 }
 
-                LogHelper.Log($"WebViewDouyuSignRunner error: {ex}", LogType.ERROR, ex);
-                return string.Empty;
+                LogHelper.Log("WebViewDouyuSignRunner error: " + ex.Message, LogType.ERROR, ex);
+                return "ERROR:" + ex.Message;
             }
+            finally
+            {
+                if (!releasedForRetry)
+                {
+                    _execSync.Release();
+                }
+            }
+        }
+
+        private async Task NavigateToStringAndWaitAsync(string page)
+        {
+            var tcs = new TaskCompletionSource<bool>();
+            TypedEventHandler<WebView, WebViewNavigationCompletedEventArgs> handler = null;
+            handler = (s, e) =>
+            {
+                _webView.NavigationCompleted -= handler;
+                if (e.IsSuccess)
+                {
+                    tcs.TrySetResult(true);
+                }
+                else
+                {
+                    tcs.TrySetException(new Exception("签名页导航失败: " + e.WebErrorStatus));
+                }
+            };
+            _webView.NavigationCompleted += handler;
+            _webView.NavigateToString(page);
+            var completed = await Task.WhenAny(tcs.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+            if (completed != tcs.Task)
+            {
+                _webView.NavigationCompleted -= handler;
+                throw new TimeoutException("签名页导航超时");
+            }
+            await tcs.Task;
         }
 
         private Task EnsureInitializedAsync()

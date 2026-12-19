@@ -41,6 +41,15 @@ namespace AllLive.UWP.ViewModels
             RemoveFavoriteCommand = new RelayCommand(RemoveFavorite);
 
             // 初始化消息批量处理定时器
+            EnsureMessageProcessTimer();
+        }
+
+        private void EnsureMessageProcessTimer()
+        {
+            if (_messageProcessTimer != null)
+            {
+                return;
+            }
             _messageProcessTimer = new Timer(MESSAGE_BATCH_INTERVAL);
             _messageProcessTimer.Elapsed += ProcessMessageQueue;
             _messageProcessTimer.AutoReset = true;
@@ -274,7 +283,10 @@ namespace AllLive.UWP.ViewModels
 
                 LiveDanmaku.NewMessage += LiveDanmaku_NewMessage;
                 LiveDanmaku.OnClose += LiveDanmaku_OnClose;
-                if (_messageProcessTimer != null && !_messageProcessTimer.Enabled)
+                // Stop() 会 Dispose 定时器，同一 VM 再次 LoadData（刷新/重进房间）前必须重建，
+                // 否则访问已释放 Timer 的 Enabled 会抛 ObjectDisposedException 并中断加载。
+                EnsureMessageProcessTimer();
+                if (!_messageProcessTimer.Enabled)
                 {
                     _messageProcessTimer.Start();
                 }
@@ -563,6 +575,7 @@ namespace AllLive.UWP.ViewModels
         {
             _messageProcessTimer?.Stop();
             _messageProcessTimer?.Dispose();
+            _messageProcessTimer = null;
             scTimer?.Stop();
             scTimer?.Dispose();
             scTimer = null;
