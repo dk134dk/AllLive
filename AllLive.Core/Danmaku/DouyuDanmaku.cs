@@ -40,6 +40,7 @@ namespace AllLive.Core.Danmaku
 
         private readonly HashSet<string> _diagnosedTypes = new HashSet<string>();
         private int _diagnosedSuperChatCount = 0;
+        private int _diagnosedChatFieldCount = 0;
         private readonly string ServerUrl = "wss://danmuproxy.douyu.com:8506";
         Timer timer;
         WebSocket ws;
@@ -91,10 +92,9 @@ namespace AllLive.Core.Danmaku
                     {
                         var userName = GetString(json, "nn");
                         var text = GetString(json, "txt");
-                        // 高能弹幕多路兼容识别（协议未完全公开，见 EmitSuperChat 注释）：
-                        // hl=1 为官方文档的“高亮弹幕标记”，cmt 为弹幕具体类型（0 普通），
-                        // exp 为经验值。任一强标记命中即同步进醒目留言 tab，
-                        // 普通弹幕流程保持不变（高能弹幕在官方界面同样出现在聊天区）。
+                        // 高能弹幕识别（见 IsHighEnergyChat 注释）：实机确认 hl=1 只是
+                        // 彩色/高亮弹幕，不能作为高能判据。普通弹幕流程保持不变
+                        // （高能弹幕在官方界面同样出现在聊天区）。
                         if (IsHighEnergyChat(json))
                         {
                             DiagnoseSuperChat("chatmsg", json);
@@ -103,6 +103,10 @@ namespace AllLive.Core.Danmaku
                                 GetString(json, "ic", "face", "avatar"),
                                 text,
                                 GetInt(json, "exp", "price", "hn", "gc"));
+                        }
+                        else
+                        {
+                            DiagnoseChatFields(json);
                         }
 
                         // 屏蔽机器人弹幕
@@ -155,15 +159,14 @@ namespace AllLive.Core.Danmaku
         /// <summary>
         /// 高能弹幕识别。已确认（斗鱼第三方协议文档）：chatmsg 的 hl 为高亮标记
         /// （1=高亮），cmt 为弹幕具体类型（0=普通），exp 为经验值。
-        /// 未确认高能弹幕卡的确切标记组合，故兼容：hl=1，或 cmt 非 0 且带 exp，
-        /// 或出现疑似字段 hndm/gn 且非空。普通弹幕三者皆无，不会误判。
+        /// 2026-12-20 实机确认：hl=1 大量出现在普通彩色弹幕上（醒目留言里
+        /// 短时间堆积 83 条且经验值均为 0），故 hl 不再作为判据。
+        /// 现判据：cmt 非 0 且带经验值 exp，或出现疑似字段 hndm/gndm 且非空。
+        /// 高能弹幕以经验值计贡献，真实高能应带 exp；若实机仍不显示，
+        /// 靠诊断日志的字段名再定位真实标记。
         /// </summary>
         private static bool IsHighEnergyChat(JObject json)
         {
-            if (GetInt(json, "hl") == 1)
-            {
-                return true;
-            }
             if (GetInt(json, "cmt") != 0 && GetInt(json, "exp") > 0)
             {
                 return true;
@@ -232,6 +235,25 @@ namespace AllLive.Core.Danmaku
             Diagnostic(
                 $"[DouyuDanmaku] 高能/超级弹幕命中 source={source} hl={GetString(json, "hl")} " +
                 $"cmt={GetString(json, "cmt")} exp={GetString(json, "exp")} " +
+                $"fields={string.Join(",", json.Properties().Select(p => p.Name))}");
+        }
+
+        // 记录带经验值/特殊类型但未命中判据的 chatmsg 字段名（限流、不记内容），
+        // 用于定位真实高能弹幕标记；普通彩色弹幕（仅 hl/col）不记录，避免刷屏。
+        private void DiagnoseChatFields(JObject json)
+        {
+            if (_diagnosedChatFieldCount >= 5)
+            {
+                return;
+            }
+            if (GetInt(json, "exp") <= 0 && GetInt(json, "cmt") == 0)
+            {
+                return;
+            }
+            _diagnosedChatFieldCount++;
+            Diagnostic(
+                $"[DouyuDanmaku] chatmsg 未命中高能判据 hl={GetString(json, "hl")} " +
+                $"cmt={GetString(json, "cmt")} exp={GetString(json, "exp")} col={GetString(json, "col")} " +
                 $"fields={string.Join(",", json.Properties().Select(p => p.Name))}");
         }
 
