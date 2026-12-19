@@ -44,8 +44,8 @@ jobs:
               $env:SIGNING_CERTIFICATE_PASSWORD
             )
           }
-          if ($certificate.Subject -ne "CN=cyocy") {
-            Write-Warning "Signing certificate subject is $($certificate.Subject), while Package.appxmanifest Publisher is CN=cyocy. Continuing for backward compatibility; MSBuild may reject a mismatched publisher."
+          if ($certificate.Subject -ne "CN=dk134") {
+            Write-Warning "Signing certificate subject is $($certificate.Subject), while Package.appxmanifest Publisher is CN=dk134. Continuing for backward compatibility; MSBuild may reject a mismatched publisher."
           }
 
           $projectPath = "${{ github.workspace }}\AllLive.UWP\AllLive.UWP.csproj"
