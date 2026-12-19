@@ -10,6 +10,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:models="using:AllLive.Core.Models"
     xmlns:mvvm="using:AllLive.UWP.ViewModels"
+    xmlns:uwpmodels="using:AllLive.UWP.Models"
     xmlns:my="using:Microsoft.UI.Xaml.Controls"
     xmlns:ui="using:Microsoft.Toolkit.Uwp.UI"
     xmlns:winui="using:Microsoft.UI.Xaml.Controls"
@@ -643,6 +644,16 @@
                                         SelectedItem="{x:Bind Path=liveRoomVM.CurrentLine, Mode=TwoWay}"
                                         ToolTipService.ToolTip="线路" />
                                     <Button
+                                        x:Name="PlayBtnFollow"
+                                        Width="48"
+                                        Height="48"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Click="BottomBtnFollow_Click"
+                                        ToolTipService.ToolTip="关注列表">
+                                        <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE716;" />
+                                    </Button>
+                                    <Button
                                         x:Name="PlayBtnMinWindow"
                                         Width="48"
                                         Height="48"
@@ -897,6 +908,14 @@
                 <CommandBar HorizontalAlignment="Right" DefaultLabelPosition="Right">
 
                     <AppBarButton
+                        x:Name="BottomBtnFollow"
+                        Click="BottomBtnFollow_Click"
+                        Label="关注列表">
+                        <AppBarButton.Icon>
+                            <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE716;" />
+                        </AppBarButton.Icon>
+                    </AppBarButton>
+                    <AppBarButton
                         x:Name="BottomBtnToggleRight"
                         Click="BottomBtnToggleRight_Click"
                         Label="隐藏侧栏">
@@ -1000,7 +1019,7 @@
                     CornerRadius="8 8 0 0">
 
 
-                    <Pivot>
+                    <Pivot x:Name="RightPivot" SelectionChanged="RightPivot_SelectionChanged">
                         <PivotItem Margin="0">
                             <PivotItem.Header>
                                 <TextBlock FontSize="15">互动</TextBlock>
@@ -1193,6 +1212,163 @@
                                     </ListView>
                                 </StackPanel>
                             </ScrollViewer>
+                        </PivotItem>
+                        <PivotItem Margin="0">
+                            <PivotItem.Header>
+                                <TextBlock FontSize="15">关注</TextBlock>
+                            </PivotItem.Header>
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition />
+                                </Grid.RowDefinitions>
+                                <Grid Margin="12,4,8,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="Gray"
+                                        Text="点击切换直播间" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <ProgressRing
+                                            x:Name="FollowLoadingRing"
+                                            Width="18"
+                                            Height="18"
+                                            Margin="0,0,8,0"
+                                            VerticalAlignment="Center"
+                                            IsActive="False"
+                                            Visibility="Collapsed" />
+                                        <Button
+                                            x:Name="BtnFollowRefresh"
+                                            Click="BtnFollowRefresh_Click"
+                                            ToolTipService.ToolTip="刷新直播状态">
+                                            <StackPanel Orientation="Horizontal">
+                                                <FontIcon
+                                                    FontFamily="{StaticResource SegoeFluent}"
+                                                    FontSize="13"
+                                                    Glyph="&#xE72C;" />
+                                                <TextBlock Margin="6,0,0,0">刷新</TextBlock>
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                                <ListView
+                                    x:Name="FollowList"
+                                    Grid.Row="1"
+                                    IsItemClickEnabled="True"
+                                    ItemClick="FollowList_ItemClick"
+                                    SelectionMode="None">
+                                    <ListView.ItemContainerStyle>
+                                        <Style TargetType="ListViewItem">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            <Setter Property="Padding" Value="8,6" />
+                                            <Setter Property="Margin" Value="4,2" />
+                                        </Style>
+                                    </ListView.ItemContainerStyle>
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate x:DataType="uwpmodels:FavoriteItem">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <PersonPicture
+                                                    Width="40"
+                                                    Height="40"
+                                                    Background="Gray"
+                                                    ProfilePicture="{x:Bind Path=Photo}" />
+                                                <StackPanel
+                                                    Grid.Column="1"
+                                                    Margin="10,0,0,0"
+                                                    VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock
+                                                            MaxWidth="130"
+                                                            Text="{x:Bind Path=UserName}"
+                                                            TextTrimming="CharacterEllipsis" />
+                                                        <Border
+                                                            Margin="6,0,0,0"
+                                                            Padding="4,0"
+                                                            VerticalAlignment="Center"
+                                                            Background="Orange"
+                                                            CornerRadius="3"
+                                                            Visibility="{x:Bind Path=IsCurrentRoom, Mode=OneWay}">
+                                                            <TextBlock
+                                                                FontSize="11"
+                                                                Foreground="White"
+                                                                Text="当前" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock
+                                                        Margin="0,3,0,0"
+                                                        FontSize="12"
+                                                        Foreground="Gray"
+                                                        Text="{x:Bind Path=SiteName}" />
+                                                </StackPanel>
+                                                <StackPanel
+                                                    Grid.Column="2"
+                                                    VerticalAlignment="Center"
+                                                    Orientation="Horizontal"
+                                                    Visibility="{x:Bind Path=IsLive, Mode=OneWay}">
+                                                    <Ellipse
+                                                        Width="8"
+                                                        Height="8"
+                                                        Margin="0,0,4,0"
+                                                        VerticalAlignment="Center"
+                                                        Fill="Green" />
+                                                    <TextBlock
+                                                        VerticalAlignment="Center"
+                                                        FontSize="12"
+                                                        Foreground="Green"
+                                                        Text="直播中" />
+                                                </StackPanel>
+                                                <StackPanel
+                                                    Grid.Column="2"
+                                                    VerticalAlignment="Center"
+                                                    Orientation="Horizontal"
+                                                    Visibility="{x:Bind Path=IsReplay, Mode=OneWay}">
+                                                    <Ellipse
+                                                        Width="8"
+                                                        Height="8"
+                                                        Margin="0,0,4,0"
+                                                        VerticalAlignment="Center"
+                                                        Fill="Orange" />
+                                                    <TextBlock
+                                                        VerticalAlignment="Center"
+                                                        FontSize="12"
+                                                        Foreground="Orange"
+                                                        Text="回放中" />
+                                                </StackPanel>
+                                                <TextBlock
+                                                    Grid.Column="2"
+                                                    VerticalAlignment="Center"
+                                                    FontSize="12"
+                                                    Foreground="Gray"
+                                                    Text="未开播"
+                                                    Visibility="{x:Bind Path=IsOffline, Mode=OneWay}" />
+                                                <TextBlock
+                                                    Grid.Column="2"
+                                                    VerticalAlignment="Center"
+                                                    FontSize="12"
+                                                    Foreground="Gray"
+                                                    Text="状态未知"
+                                                    Visibility="{x:Bind Path=IsStatusUnknown, Mode=OneWay}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                                <TextBlock
+                                    x:Name="FollowEmptyText"
+                                    Grid.Row="1"
+                                    Margin="12"
+                                    Foreground="Gray"
+                                    Text="暂无关注"
+                                    Visibility="Collapsed" />
+                            </Grid>
                         </PivotItem>
                     </Pivot>
                 </Grid>

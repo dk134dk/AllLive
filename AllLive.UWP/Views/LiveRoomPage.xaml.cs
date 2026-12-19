@@ -35,6 +35,8 @@ using FFmpegInteropX;
 using Windows.Media.Playback;
 using System.Text;
 using System.Runtime;
+using System.Collections.ObjectModel;
+using System.Threading;
 // https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
 
 namespace AllLive.UWP.Views
@@ -56,6 +58,10 @@ namespace AllLive.UWP.Views
         private bool isMini = false;
         // 用户手动隐藏右侧互动栏（与全屏/全窗口的自动隐藏区分，退出全屏后保持隐藏）
         private bool _rightPanelHidden = false;
+        // 播放页关注列表：刷新防重入 + 序号丢弃过期结果
+        private bool _followLoading = false;
+        private int _followRefreshSeq = 0;
+        private const int FOLLOW_TAB_INDEX = 3;
         DispatcherTimer timer_focus;
         DispatcherTimer controlTimer;
         
@@ -839,12 +845,7 @@ namespace AllLive.UWP.Views
 
                 liveRoomVM.SiteLogo = siteInfo.Logo;
                 liveRoomVM.SiteName = siteInfo.Name;
-                // 醒目留言空状态文案按平台区分（可见性由 XAML 按消息数绑定控制）：
-                // B 站为醒目留言，斗鱼为高能/超级弹幕，其他平台暂不支持。
-                TxtSuperChatEmpty.Text =
-                    siteInfo.Name == "斗鱼直播" ? "暂无高能弹幕（有人发送高能/超级弹幕时将显示在这里）" :
-                    siteInfo.Name == "哔哩哔哩直播" ? "暂无醒目留言" :
-                    "暂无醒目留言（该功能暂不支持当前平台）";
+                UpdateSuperChatEmptyText(siteInfo.Name);
 
                 var data = pageArgs.Data as LiveRoomItem;
                 MessageCenter.ChangeTitle("", pageArgs.Site);
@@ -1409,6 +1410,211 @@ namespace AllLive.UWP.Views
                 ColumnRight.MinWidth = 100;
                 GridRight.Visibility = Visibility.Visible;
             }
+        }
+
+        // 醒目留言空状态文案按平台区分（可见性由 XAML 按消息数绑定控制）：
+        // B 站为醒目留言，斗鱼为高能/超级弹幕，其他平台暂不支持。
+        private void UpdateSuperChatEmptyText(string siteName)
+        {
+            TxtSuperChatEmpty.Text =
+                siteName == "斗鱼直播" ? "暂无高能弹幕（有人发送高能/超级弹幕时将显示在这里）" :
+                siteName == "哔哩哔哩直播" ? "暂无醒目留言" :
+                "暂无醒目留言（该功能暂不支持当前平台）";
+        }
+
+        // 关注列表开关（底部栏与播放器工具栏共用，全屏/铺满时底部栏隐藏、工具栏仍可用）：
+        // 侧栏已展开且停在关注 tab 时再点 = 收起侧栏；否则展开侧栏并跳到关注 tab。
+        // 全屏/铺满下展开只是恢复右侧栏宽度挤压视频，不退出全屏；收起同理。
+        // 小窗下两个按钮都不可见，退出小窗后 ApplyRightPanelWidth 恢复原状态。
+        private void BottomBtnFollow_Click(object sender, RoutedEventArgs e)
+        {
+            bool panelVisible = GridRight.Visibility == Visibility.Visible
+                && ColumnRight.Width.Value > 0;
+            if (panelVisible && RightPivot.SelectedIndex == FOLLOW_TAB_INDEX)
+            {
+                _rightPanelHidden = true;
+                BottomBtnToggleRight.Label = "显示侧栏";
+                ApplyRightPanelWidth();
+                return;
+            }
+            _rightPanelHidden = false;
+            BottomBtnToggleRight.Label = "隐藏侧栏";
+            ApplyRightPanelWidth();
+            if (RightPivot.SelectedIndex == FOLLOW_TAB_INDEX)
+            {
+                // 已在关注 tab（只是侧栏被收起过），SelectionChanged 不会触发，手动刷新
+                RefreshFollowList();
+            }
+            else
+            {
+                // 切到关注 tab，SelectionChanged 里自动刷新直播状态
+                RightPivot.SelectedIndex = FOLLOW_TAB_INDEX;
+            }
+        }
+
+        private void RightPivot_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            // 每次打开关注 tab 都刷新，保证直播状态是新的
+            if (RightPivot.SelectedIndex == FOLLOW_TAB_INDEX)
+            {
+                RefreshFollowList();
+            }
+        }
+
+        private void BtnFollowRefresh_Click(object sender, RoutedEventArgs e)
+        {
+            RefreshFollowList();
+        }
+
+        // 加载关注列表并批量刷新直播状态（复用 FavoriteVM 的查询方式）：
+        // 先把列表显示出来再查状态；并发限流避免 50 个请求同时打出去卡 UI；
+        // 单条失败只标“状态未知”，不影响整表；结果回 UI 线程赋值并按在播优先排序。
+        private async void RefreshFollowList()
+        {
+            if (_followLoading)
+            {
+                return;
+            }
+            _followLoading = true;
+            int seq = ++_followRefreshSeq;
+            FollowLoadingRing.IsActive = true;
+            FollowLoadingRing.Visibility = Visibility.Visible;
+            BtnFollowRefresh.IsEnabled = false;
+            try
+            {
+                var list = await DatabaseHelper.GetFavorites();
+                foreach (var item in list)
+                {
+                    item.IsCurrentRoom = item.SiteName == liveRoomVM.SiteName
+                        && item.RoomID == liveRoomVM.RoomID;
+                }
+                FollowList.ItemsSource = new ObservableCollection<FavoriteItem>(list);
+                FollowEmptyText.Visibility = list.Count == 0
+                    ? Visibility.Visible : Visibility.Collapsed;
+                if (list.Count == 0)
+                {
+                    return;
+                }
+
+                using (var semaphore = new SemaphoreSlim(10))
+                {
+                    var tasks = list.Select(async item =>
+                    {
+                        await semaphore.WaitAsync();
+                        try
+                        {
+                            var site = MainVM.Sites.FirstOrDefault(x => x.Name == item.SiteName);
+                            if (site == null)
+                            {
+                                return Tuple.Create(item, LiveStatusType.Offline, true);
+                            }
+                            var status = await site.LiveSite.GetLiveStatus(item.RoomID);
+                            return Tuple.Create(item, status, false);
+                        }
+                        catch (Exception ex)
+                        {
+                            LogHelper.Log($"[LiveRoomPage.Follow] {item.SiteName}-{item.RoomID} 状态查询失败", LogType.ERROR, ex);
+                            return Tuple.Create(item, LiveStatusType.Offline, true);
+                        }
+                        finally
+                        {
+                            semaphore.Release();
+                        }
+                    }).ToArray();
+                    var results = await Task.WhenAll(tasks);
+                    if (seq != _followRefreshSeq)
+                    {
+                        return;
+                    }
+                    // GetLiveStatus 的 continuation 可能在线程池，赋值与排序必须回 UI 线程
+                    await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                    {
+                        foreach (var result in results)
+                        {
+                            result.Item1.LiveStatus = result.Item2;
+                            result.Item1.IsStatusUnknown = result.Item3;
+                        }
+                        var sorted = list
+                            .OrderByDescending(x => x.LiveStatus == LiveStatusType.Live)
+                            .ThenByDescending(x => x.LiveStatus == LiveStatusType.Replay)
+                            .ToList();
+                        FollowList.ItemsSource = new ObservableCollection<FavoriteItem>(sorted);
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.Log("[LiveRoomPage.Follow] 加载关注列表失败", LogType.ERROR, ex);
+            }
+            finally
+            {
+                _followLoading = false;
+                await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                {
+                    FollowLoadingRing.IsActive = false;
+                    FollowLoadingRing.Visibility = Visibility.Collapsed;
+                    BtnFollowRefresh.IsEnabled = true;
+                });
+            }
+        }
+
+        // 点击关注项在当前页切换房间（不新开页面、不堆返回栈）：
+        // 停旧播放器/弹幕的方式与底部“刷新”一致，再以新房间参数重新 LoadData。
+        private void FollowList_ItemClick(object sender, ItemClickEventArgs e)
+        {
+            var item = e.ClickedItem as FavoriteItem;
+            if (item == null)
+            {
+                return;
+            }
+            if (item.IsCurrentRoom)
+            {
+                // 已在当前房间，不重复加载，只切回互动 tab
+                RightPivot.SelectedIndex = 0;
+                return;
+            }
+            if (liveRoomVM.Loading)
+            {
+                return;
+            }
+            var siteInfo = MainVM.Sites.FirstOrDefault(x => x.Name == item.SiteName);
+            if (siteInfo == null)
+            {
+                Utils.ShowMessageToast("无法找到该关注的平台");
+                return;
+            }
+
+            if (mediaPlayer != null)
+            {
+                mediaPlayer.Pause();
+                mediaPlayer.Source = null;
+            }
+            if (interopMSS != null)
+            {
+                interopMSS.Dispose();
+                interopMSS = null;
+            }
+            _bufferingStartedAt = null;
+            _playRetryCount = 0;
+            liveRoomVM.Stop();
+            // Stop 只清聊天消息，醒目留言与弹幕浮层需单独清，避免串到新房间
+            liveRoomVM.SuperChatMessages.Clear();
+            DanmuControl.ClearAll();
+
+            pageArgs = new PageArgs()
+            {
+                Site = siteInfo.LiveSite,
+                Data = new LiveRoomItem()
+                {
+                    RoomID = item.RoomID,
+                    UserName = item.UserName,
+                }
+            };
+            liveRoomVM.SiteLogo = siteInfo.Logo;
+            liveRoomVM.SiteName = siteInfo.Name;
+            UpdateSuperChatEmptyText(siteInfo.Name);
+            RightPivot.SelectedIndex = 0;
+            liveRoomVM.LoadData(siteInfo.LiveSite, item.RoomID);
         }
 
         private void PlayBtnExitFullWindow_Click(object sender, RoutedEventArgs e)

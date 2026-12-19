@@ -23,11 +23,12 @@ namespace AllLive.UWP.Models
             get { return _LiveStatus; }
             set 
             { 
-                _LiveStatus = value; 
+                _LiveStatus = value;
                 DoPropertyChanged("LiveStatus");
                 DoPropertyChanged("IsLive");
                 DoPropertyChanged("IsReplay");
                 DoPropertyChanged("IsLiveOrReplay");
+                DoPropertyChanged("IsOffline");
             }
         }
 
@@ -45,5 +46,39 @@ namespace AllLive.UWP.Models
         /// 是否回放中
         /// </summary>
         public bool IsReplay => LiveStatus == LiveStatusType.Replay;
+
+        /// <summary>
+        /// 状态查询失败/平台未知（与确认未开播区分，播放页关注列表用）
+        /// </summary>
+        private bool _isStatusUnknown;
+        public bool IsStatusUnknown
+        {
+            get { return _isStatusUnknown; }
+            set
+            {
+                _isStatusUnknown = value;
+                DoPropertyChanged("IsStatusUnknown");
+                DoPropertyChanged("IsOffline");
+            }
+        }
+
+        /// <summary>
+        /// 确认未开播（查询成功且非直播/回放）
+        /// </summary>
+        public bool IsOffline => LiveStatus == LiveStatusType.Offline && !IsStatusUnknown;
+
+        /// <summary>
+        /// 是否为当前正在播放的房间（播放页关注列表高亮用）
+        /// </summary>
+        private bool _isCurrentRoom;
+        public bool IsCurrentRoom
+        {
+            get { return _isCurrentRoom; }
+            set
+            {
+                _isCurrentRoom = value;
+                DoPropertyChanged("IsCurrentRoom");
+            }
+        }
     }
 }
