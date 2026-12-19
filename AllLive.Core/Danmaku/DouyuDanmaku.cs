@@ -247,7 +247,7 @@ namespace AllLive.Core.Danmaku
             _diagnosedSuperChatCount++;
             Diagnostic(
                 $"[DouyuDanmaku] 高能/超级弹幕命中 source={source} hl={GetString(json, "hl")} " +
-                "cmt={GetString(json, "cmt")} exp={GetString(json, "exp")} " +
+                $"cmt={GetString(json, "cmt")} exp={GetString(json, "exp")} " +
                 $"cprice={GetString(json, "cprice")} crealPrice={GetString(json, "crealPrice")} " +
                 $"fields={string.Join(",", json.Properties().Select(p => p.Name))}");
         }
