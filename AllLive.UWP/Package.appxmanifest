@@ -9,14 +9,14 @@
 
   <Identity
     Name="5421.24244EC421563"
-    Publisher="CN=cyocy"
+    Publisher="CN=dk134"
     Version="2.5.0.0" />
 
   <mp:PhoneIdentity PhoneProductId="a29ec443-66b9-4d8d-8fd1-ffa29cf08e96" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
     <DisplayName>聚合直播</DisplayName>
-    <PublisherDisplayName>逍遥橙子</PublisherDisplayName>
+    <PublisherDisplayName>dk134</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
 
