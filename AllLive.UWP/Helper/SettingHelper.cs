@@ -92,9 +92,29 @@ namespace AllLive.UWP.Helper
         /// </summary>
         public const string DOUYIN_COOKIE = "DouyinCookie";
         /// <summary>
-        /// 斗鱼Cookie
+        /// 斗鱼Cookie（旧版明文键，仅用于迁移到加密存储）
         /// </summary>
         public const string DOUYU_COOKIE = "DouyuCookie";
+        /// <summary>
+        /// 斗鱼本设备持久化匿名设备号（32 位 hex，非敏感）
+        /// </summary>
+        public const string DOUYU_DEVICE_ID = "DouyuDeviceId";
+        /// <summary>
+        /// WebDAV 服务地址
+        /// </summary>
+        public const string WEBDAV_URL = "WebDavUrl";
+        /// <summary>
+        /// WebDAV 用户名
+        /// </summary>
+        public const string WEBDAV_USER = "WebDavUser";
+        /// <summary>
+        /// WebDAV 最近上传时间（毫秒时间戳）
+        /// </summary>
+        public const string WEBDAV_LAST_UPLOAD = "WebDavLastUpload";
+        /// <summary>
+        /// WebDAV 最近下载时间（毫秒时间戳）
+        /// </summary>
+        public const string WEBDAV_LAST_DOWNLOAD = "WebDavLastDownload";
         public class LiveDanmaku
         {
             public const string TOP_MARGIN = "LiveTopMargin";

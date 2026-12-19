@@ -96,8 +96,34 @@ namespace AllLive.UWP.Helper
         public void SetBiliSiteCookie()
         {
             var site = MainVM.Sites.FirstOrDefault(x => x.SiteType == LiveSite.Bilibili);
+            if (site == null) return;
             (site.LiveSite as BiliBili).Cookie = Cookie;
             (site.LiveSite as BiliBili).UserId = UserId;
+        }
+
+        /// <summary>同步导入 B 站 Cookie（局域网/WebDAV），随后拉取用户信息校验。</summary>
+        public async Task SetCookieAsync(string cookie)
+        {
+            cookie = (cookie ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(cookie))
+            {
+                Logout();
+                return;
+            }
+            SettingHelper.SetValue(SettingHelper.BILI_COOKIE, cookie);
+            var match = System.Text.RegularExpressions.Regex.Match(cookie, @"DedeUserID=(\d+)");
+            if (match.Success)
+            {
+                long userId;
+                if (long.TryParse(match.Groups[1].Value, out userId))
+                {
+                    SettingHelper.SetValue(SettingHelper.BILI_USER_ID, userId);
+                }
+            }
+            Logined = true;
+            SetBiliSiteCookie();
+            OnAccountChanged?.Invoke(this, null);
+            await LoadUserInfo();
         }
 
         public void Logout()

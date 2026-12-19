@@ -242,6 +242,62 @@ watch_time DATETIME);
             }
         }
 
+        /// <summary>
+        /// 同步导入历史：保留条目自身的观看时间；已存在时仅当导入时间更新才覆盖，
+        /// 避免同步把旧历史刷成最新。返回是否写入。
+        /// </summary>
+        public static bool ImportHistory(HistoryItem item)
+        {
+            if (string.IsNullOrEmpty(item.RoomID) || string.IsNullOrEmpty(item.SiteName))
+            {
+                return false;
+            }
+            var watchTime = item.WatchTime == default(DateTime) ? DateTime.Now : item.WatchTime;
+            lock (_syncLock)
+            {
+                var hisId = CheckHistoryCore(item.RoomID, item.SiteName);
+                if (hisId != null)
+                {
+                    DateTime existingTime;
+                    using (var query = new SqliteCommand("SELECT watch_time FROM History WHERE id=@id", db))
+                    {
+                        query.Parameters.AddWithValue("@id", hisId.Value);
+                        var raw = query.ExecuteScalar();
+                        existingTime = raw == null || raw == DBNull.Value
+                            ? DateTime.MinValue
+                            : Convert.ToDateTime(raw);
+                    }
+                    if (watchTime <= existingTime)
+                    {
+                        return false;
+                    }
+                    using (var command = new SqliteCommand())
+                    {
+                        command.Connection = db;
+                        command.CommandText = "UPDATE History SET watch_time=@time, user_name=@user_name, photo=@photo WHERE id=@id";
+                        command.Parameters.AddWithValue("@id", hisId.Value);
+                        command.Parameters.AddWithValue("@time", watchTime);
+                        command.Parameters.AddWithValue("@user_name", item.UserName ?? "");
+                        command.Parameters.AddWithValue("@photo", item.Photo ?? "");
+                        command.ExecuteNonQuery();
+                    }
+                    return true;
+                }
+                using (var command = new SqliteCommand())
+                {
+                    command.Connection = db;
+                    command.CommandText = "INSERT INTO History VALUES (NULL,@user_name,@site_name, @photo, @room_id,@time);";
+                    command.Parameters.AddWithValue("@user_name", item.UserName ?? "");
+                    command.Parameters.AddWithValue("@site_name", item.SiteName);
+                    command.Parameters.AddWithValue("@photo", item.Photo ?? "");
+                    command.Parameters.AddWithValue("@room_id", item.RoomID);
+                    command.Parameters.AddWithValue("@time", watchTime);
+                    command.ExecuteNonQuery();
+                }
+                return true;
+            }
+        }
+
         public static long? CheckHistory(string roomId, string siteName)
         {
             if (string.IsNullOrEmpty(roomId) || string.IsNullOrEmpty(siteName))

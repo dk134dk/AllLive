@@ -163,6 +163,10 @@
     <Compile Include="Helper\BiliAccount.cs" />
     <Compile Include="Helper\DouyinAccount.cs" />
     <Compile Include="Helper\DouyuAccount.cs" />
+    <Compile Include="Helper\SecureCredentialStore.cs" />
+    <Compile Include="Helper\SyncDataService.cs" />
+    <Compile Include="Helper\WebDavSyncService.cs" />
+    <Compile Include="Helper\LanSyncService.cs" />
     <Compile Include="Helper\ExceptionHandler.cs" />
     <Compile Include="Helper\DatabaseHelper.cs" />
     <Compile Include="Helper\LogHelper.cs" />

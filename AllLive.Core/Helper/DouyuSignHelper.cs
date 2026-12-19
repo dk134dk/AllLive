@@ -22,18 +22,108 @@ namespace AllLive.Core.Helper
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
 
         private static readonly SemaphoreSlim Sync = new SemaphoreSlim(1, 1);
+        private static readonly SemaphoreSlim RenewSync = new SemaphoreSlim(1, 1);
         private static JObject _encKey;
         private static long _encKeyFetchedAtSeconds;
-        private static string _sessionDeviceId = GenerateDeviceId();
+        private static string _encKeyDeviceId = string.Empty;
+        private static string _processFallbackDeviceId = GenerateDeviceId();
+        private static string _accountCookie = string.Empty;
+        private static string _anonymousDeviceId = string.Empty;
+        private static DateTime _lastRenewFailureUtc = DateTime.MinValue;
 
         /// <summary>
-        /// 可选的斗鱼账号 Cookie(浏览器登录斗鱼后复制整段 Cookie)，为空时保持匿名取流。
-        /// 粘贴值中的 dy_did/acf_did 会被进程级签名 did 取代，避免会话不一致。
+        /// 可选的斗鱼账号播放 Cookie（扫码登录后由 safeAuth 换取，或手动粘贴），
+        /// 为空时保持匿名取流。Cookie 原样保留，签名 did 取其中的 acf_did，
+        /// 保证签名身份与账号会话身份一致。
         /// </summary>
-        public static string AccountCookie { get; set; } = string.Empty;
+        public static string AccountCookie
+        {
+            get { return _accountCookie; }
+            set { _accountCookie = (value ?? string.Empty).Trim(); }
+        }
 
-        /// <summary>进程级随机设备 ID，签名与请求 Cookie 始终一致。</summary>
-        public static string DeviceId => _sessionDeviceId;
+        /// <summary>
+        /// 本设备持久化的匿名设备号（32 位 hex），由 App 层首次生成并落盘后注入。
+        /// 匿名请求不再共用写死的共享 did，避免被风控当作同一“设备”掐流。
+        /// </summary>
+        public static string AnonymousDeviceId
+        {
+            get { return _anonymousDeviceId; }
+            set { _anonymousDeviceId = (value ?? string.Empty).Trim(); }
+        }
+
+        /// <summary>
+        /// 播放 Cookie 过期时的续期回调，由 App 层注入（用 LTP0/dy_did 经 safeAuth 换新）。
+        /// 返回新 Cookie 并负责落盘；返回 null/空或抛错时沿用现有 Cookie。
+        /// </summary>
+        public static Func<Task<string>> OnCookieExpired { get; set; }
+
+        /// <summary>
+        /// 参与签名的设备号：优先登录 Cookie 的 acf_did（与请求 Cookie 身份一致），
+        /// 其次 App 注入的持久化匿名 did，最后进程内随机值。
+        /// </summary>
+        public static string DeviceId
+        {
+            get
+            {
+                var fromCookie = DouyuPassport.CookieValue(_accountCookie, "acf_did");
+                if (!string.IsNullOrEmpty(fromCookie)) return fromCookie;
+                if (!string.IsNullOrEmpty(_anonymousDeviceId)) return _anonymousDeviceId;
+                return _processFallbackDeviceId;
+            }
+        }
+
+        /// <summary>
+        /// 取流前检查播放 Cookie 有效期（acf_jwt_token 的 JWT exp，约 7 天），
+        /// 过期且有续期回调时触发一次续期；并发取流共享同一次续期（单飞），
+        /// 续期失败后 5 分钟内不重复请求 Passport，避免触发风控。
+        /// </summary>
+        public static async Task EnsureFreshCookieAsync()
+        {
+            // Cookie 为空但持有续期凭据时同样尝试换票（扫码换票失败/同步只带凭据的场景）；
+            // 无凭据时回调返回 null 并进入退避，不会频繁请求
+            if (!DouyuPassport.IsPlayCookieExpired(_accountCookie))
+            {
+                return;
+            }
+            var renew = OnCookieExpired;
+            if (renew == null) return;
+            if (DateTime.UtcNow - _lastRenewFailureUtc < TimeSpan.FromMinutes(5))
+            {
+                return;
+            }
+            await RenewSync.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                // 等待期间可能已被其他取流续期
+                if (!DouyuPassport.IsPlayCookieExpired(_accountCookie))
+                {
+                    return;
+                }
+                if (DateTime.UtcNow - _lastRenewFailureUtc < TimeSpan.FromMinutes(5))
+                {
+                    return;
+                }
+                var renewed = await renew().ConfigureAwait(false);
+                if (!string.IsNullOrEmpty(renewed))
+                {
+                    AccountCookie = renewed;
+                }
+                else
+                {
+                    _lastRenewFailureUtc = DateTime.UtcNow;
+                }
+            }
+            catch
+            {
+                // 续期失败沿用现有 Cookie，由播放器重连/换线路兜底；不记录凭据
+                _lastRenewFailureUtc = DateTime.UtcNow;
+            }
+            finally
+            {
+                RenewSync.Release();
+            }
+        }
 
         private static long NowSeconds() => Utils.GetTimestamp();
 
@@ -66,9 +156,15 @@ namespace AllLive.Core.Helper
             };
         }
 
+        /// <summary>
+        /// 组装请求 Cookie：登录 Cookie 原样保留（同名键只保留第一个），
+        /// 缺失 dy_did/acf_did 时才补上与签名一致的设备号，
+        /// 保证匿名请求也带稳定设备身份、登录请求身份不被改写。
+        /// </summary>
         public static string CookieHeader()
         {
-            var fields = new List<string> { $"dy_did={DeviceId}", $"acf_did={DeviceId}" };
+            var fields = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var normalized = (AccountCookie ?? string.Empty).Trim();
             if (normalized.StartsWith("Cookie:", StringComparison.OrdinalIgnoreCase))
             {
@@ -79,11 +175,18 @@ namespace AllLive.Core.Helper
                 var sep = piece.IndexOf('=');
                 if (sep <= 0) continue;
                 var name = piece.Substring(0, sep).Trim();
-                if (name.Length == 0) continue;
-                // dy_did/acf_did 必须与签名 did 一致，丢弃粘贴值中的旧 did
-                if (string.Equals(name, "dy_did", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(name, "acf_did", StringComparison.OrdinalIgnoreCase)) continue;
-                fields.Add($"{name}={piece.Substring(sep + 1).Trim()}");
+                if (name.Length == 0 || seen.Contains(name)) continue;
+                seen.Add(name);
+                fields.Add(name + "=" + piece.Substring(sep + 1).Trim());
+            }
+            var did = DeviceId;
+            if (!seen.Contains("dy_did"))
+            {
+                fields.Add("dy_did=" + did);
+            }
+            if (!seen.Contains("acf_did"))
+            {
+                fields.Add("acf_did=" + did);
             }
             return string.Join("; ", fields);
         }
@@ -103,8 +206,11 @@ namespace AllLive.Core.Helper
 
         private static async Task EnsureEncryptionKeyAsync(bool forceRefresh = false)
         {
+            // 描述符与 did 绑定：登录/登出导致 did 变化时缓存必须失效
+            var did = DeviceId;
             var now = NowSeconds();
             if (!forceRefresh &&
+                string.Equals(_encKeyDeviceId, did, StringComparison.Ordinal) &&
                 now - _encKeyFetchedAtSeconds < MaximumCacheAgeSeconds &&
                 IsEncryptionKeyUsable(_encKey, now))
             {
@@ -114,8 +220,10 @@ namespace AllLive.Core.Helper
             await Sync.WaitAsync().ConfigureAwait(false);
             try
             {
+                did = DeviceId;
                 now = NowSeconds();
                 if (!forceRefresh &&
+                    string.Equals(_encKeyDeviceId, did, StringComparison.Ordinal) &&
                     now - _encKeyFetchedAtSeconds < MaximumCacheAgeSeconds &&
                     IsEncryptionKeyUsable(_encKey, now))
                 {
@@ -125,13 +233,14 @@ namespace AllLive.Core.Helper
                 var json = await HttpUtil.GetString(
                     ApiGetEncryption,
                     RequestHeaders(),
-                    new Dictionary<string, string> { { "did", DeviceId } }).ConfigureAwait(false);
+                    new Dictionary<string, string> { { "did", did } }).ConfigureAwait(false);
                 var data = JObject.Parse(json)?["data"] as JObject;
                 if (data == null || !IsEncryptionKeyUsable(data, NowSeconds()))
                 {
                     throw new Exception("斗鱼加密描述符无效或已过期");
                 }
                 _encKey = data;
+                _encKeyDeviceId = did;
                 _encKeyFetchedAtSeconds = NowSeconds();
             }
             finally

@@ -42,7 +42,8 @@ namespace AllLive.UWP.Views
                 SettingsXboxMode.Visibility = Visibility.Visible;
                 SettingsNewWindow.Visibility = Visibility.Collapsed;
             }
-            BiliAccount.Instance.OnAccountChanged += BiliAccount_OnAccountChanged; 
+            BiliAccount.Instance.OnAccountChanged += BiliAccount_OnAccountChanged;
+            DouyuAccount.Instance.OnAccountChanged += DouyuAccount_OnAccountChanged;
             LoadUI();
             
             // 页面卸载时取消事件订阅
@@ -52,6 +53,7 @@ namespace AllLive.UWP.Views
         private void SettingsPage_Unloaded(object sender, RoutedEventArgs e)
         {
             BiliAccount.Instance.OnAccountChanged -= BiliAccount_OnAccountChanged;
+            DouyuAccount.Instance.OnAccountChanged -= DouyuAccount_OnAccountChanged;
             this.Unloaded -= SettingsPage_Unloaded;
         }
 
@@ -68,6 +70,30 @@ namespace AllLive.UWP.Views
                 txtBili.Text = "登录可享受高清直播";
                 BtnLoginBili.Visibility = Visibility.Visible;
                 BtnLogoutBili.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void DouyuAccount_OnAccountChanged(object sender, EventArgs e)
+        {
+            var ignored = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, RefreshDouyuLoginUI);
+        }
+
+        private void RefreshDouyuLoginUI()
+        {
+            if (DouyuAccount.Instance.Logined)
+            {
+                var expiry = DouyuAccount.Instance.CookieExpiryLocal;
+                txtDouyu.Text = expiry.HasValue
+                    ? "已登录（播放 Cookie 至 " + expiry.Value.ToString("MM-dd HH:mm") + "，到期自动续期）"
+                    : "已登录";
+                BtnLoginDouyu.Visibility = Visibility.Collapsed;
+                BtnLogoutDouyu.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                txtDouyu.Text = "扫码登录后可观看原画高画质且不断流";
+                BtnLoginDouyu.Visibility = Visibility.Visible;
+                BtnLogoutDouyu.Visibility = Visibility.Collapsed;
             }
         }
 
@@ -199,13 +225,8 @@ namespace AllLive.UWP.Views
                 BtnLogoutDouyin.Visibility = Visibility.Visible;
             }
 
-            if (DouyuAccount.Instance.Logined)
-            {
-                txtDouyu.Text = "已登录";
-                BtnLoginDouyu.Visibility = Visibility.Collapsed;
-                BtnLogoutDouyu.Visibility = Visibility.Visible;
-            }
-           
+            RefreshDouyuLoginUI();
+
         }
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
@@ -309,18 +330,14 @@ namespace AllLive.UWP.Views
             var loginOk = await dialog.ShowAsync();
             if (loginOk)
             {
-                txtDouyu.Text = "已登录";
-                BtnLoginDouyu.Visibility = Visibility.Collapsed;
-                BtnLogoutDouyu.Visibility = Visibility.Visible;
+                RefreshDouyuLoginUI();
             }
         }
 
         private void BtnLogoutDouyu_Click(object sender, RoutedEventArgs e)
         {
             DouyuAccount.Instance.Logout();
-            txtDouyu.Text = "登录后可观看原画高画质";
-            BtnLoginDouyu.Visibility = Visibility.Visible;
-            BtnLogoutDouyu.Visibility = Visibility.Collapsed;
+            RefreshDouyuLoginUI();
         }
     }
 }

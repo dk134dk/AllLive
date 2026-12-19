@@ -182,6 +182,8 @@ namespace AllLive.Core
         }
         public async Task<List<LivePlayQuality>> GetPlayQuality(LiveRoomDetail roomDetail)
         {
+            // 取流前检查播放 Cookie 是否过期，过期自动续期（单飞+失败退避）
+            await DouyuSignHelper.EnsureFreshCookieAsync();
             List<LivePlayQuality> qualities = new List<LivePlayQuality>();
             var playData = await RequestPlayData(roomDetail.RoomID, rate: -1);
             var cdns = ParseCdnCodes(playData);
@@ -206,6 +208,7 @@ namespace AllLive.Core
         }
         public async Task<List<string>> GetPlayUrls(LiveRoomDetail roomDetail, LivePlayQuality qn)
         {
+            await DouyuSignHelper.EnsureFreshCookieAsync();
             var data = (KeyValuePair<int, List<string>>)qn.Data;
             List<string> urls = new List<string>();
             var tasks = data.Value.Select(item => GetUrl(roomDetail.RoomID, data.Key, item)).ToArray();
@@ -300,25 +303,41 @@ namespace AllLive.Core
         private static string ParsePlayUrl(JObject data)
         {
             var live = System.Net.WebUtility.HtmlDecode(data["rtmp_live"]?.ToString()?.Trim() ?? "");
-            if (IsPlayableUrl(live)) return live;
+            if (IsPlayableUrl(live)) return ExtendWsExpiry(live);
 
             foreach (var baseKey in new[] { "rtmp_url", "flv_url" })
             {
                 var baseUrl = System.Net.WebUtility.HtmlDecode(data[baseKey]?.ToString()?.Trim() ?? "");
                 if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(live)) continue;
                 var combined = baseUrl.TrimEnd('/') + "/" + live.TrimStart('/');
-                if (IsPlayableUrl(combined)) return combined;
+                if (IsPlayableUrl(combined)) return ExtendWsExpiry(combined);
             }
 
             foreach (var key in new[] { "player_1", "stream_url", "url" })
             {
                 var value = System.Net.WebUtility.HtmlDecode(data[key]?.ToString()?.Trim() ?? "");
-                if (IsPlayableUrl(value)) return value;
+                if (IsPlayableUrl(value)) return ExtendWsExpiry(value);
             }
 
             var flvUrl = System.Net.WebUtility.HtmlDecode(data["flv_url"]?.ToString()?.Trim() ?? "");
-            if (IsDirectMediaUrl(flvUrl)) return flvUrl;
+            if (IsDirectMediaUrl(flvUrl)) return ExtendWsExpiry(flvUrl);
             return "";
+        }
+
+        /// <summary>
+        /// ws 线路地址默认 expire=300（5 分钟），是“几分钟就断”的常见诱因之一；
+        /// 追加 expire=0 延长（与手机端 Simple Live 社区方案一致）。
+        /// </summary>
+        private static string ExtendWsExpiry(string url)
+        {
+            if (!string.IsNullOrEmpty(url)
+                && url.Contains("expire=300")
+                && url.Contains("fcdn=ws")
+                && !url.Contains("expire=0"))
+            {
+                return url + "&expire=0";
+            }
+            return url;
         }
 
         private static bool IsPlayableUrl(string value)
