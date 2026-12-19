@@ -54,9 +54,29 @@ namespace AllLive.UWP.Helper
         public const string VIDEO_DECODER = "VideoDecoder";
 
         /// <summary>
-        /// 音量
+        /// 音量（旧版上次音量记忆键，仅作默认音量未设置时的回退）
         /// </summary>
         public const string PLAYER_VOLUME = "PlayerVolume";
+        /// <summary>
+        /// 默认音量（0~1）：进入播放页时的初始音量，播放中手动调节不回写此值
+        /// </summary>
+        public const string DEFAULT_PLAYER_VOLUME = "DefaultPlayerVolume";
+
+        /// <summary>
+        /// 生效的默认音量：已设置默认音量则用它；未设置则回退旧版上次音量记忆
+        /// （再无则 1.0，保持原有行为）。结果钳制到 0~1。
+        /// </summary>
+        public static double GetDefaultPlayerVolume()
+        {
+            var volume = GetValue<double>(DEFAULT_PLAYER_VOLUME, -1);
+            if (volume < 0)
+            {
+                volume = GetValue<double>(PLAYER_VOLUME, 1.0);
+            }
+            if (volume < 0) return 0;
+            if (volume > 1) return 1;
+            return volume;
+        }
         /// <summary>
         /// 亮度
         /// </summary>

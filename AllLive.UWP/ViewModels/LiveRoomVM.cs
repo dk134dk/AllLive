@@ -273,6 +273,10 @@ namespace AllLive.UWP.ViewModels
                 FavoriteID = DatabaseHelper.CheckFavorite(RoomID, Site.Name);
                 IsFavorite = FavoriteID != null;
 
+                // 斗鱼高能弹幕诊断日志（限流，只记 type/字段名/标记值）进应用日志，
+                // Release 不写 DEBUG，故用 INFO；每种未知 type 每会话至多一行。
+                AllLive.Core.Danmaku.DouyuDanmaku.OnDiagnostic =
+                    message => LogHelper.Log(message, LogType.INFO);
                 LiveDanmaku = Site.GetDanmaku();
                 Messages.Add(new LiveMessage()
                 {

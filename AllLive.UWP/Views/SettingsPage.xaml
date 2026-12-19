@@ -179,6 +179,36 @@
                             </ComboBox.Items>
                         </ComboBox>
                     </Grid>
+                    <Grid
+                        Margin="0,8,0,0"
+                        Padding="8,12"
+                        Background="{ThemeResource LayerFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="4">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock>默认音量</TextBlock>
+                            <TextBlock FontSize="12" Foreground="Gray">进入直播间时的初始音量，播放中手动调节不改变此设置</TextBlock>
+                        </StackPanel>
+                        <StackPanel
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal">
+                            <Slider
+                                x:Name="sliderDefaultVolume"
+                                Width="200"
+                                VerticalAlignment="Center"
+                                Maximum="100"
+                                Minimum="0"
+                                StepFrequency="1" />
+                            <TextBlock
+                                x:Name="txtDefaultVolume"
+                                Width="48"
+                                Margin="12,0,0,0"
+                                VerticalAlignment="Center"
+                                Text="100%" />
+                        </StackPanel>
+                    </Grid>
                     <TextBlock Margin="4,12" FontSize="18">账号</TextBlock>
                     <Grid
                         Padding="8,12"

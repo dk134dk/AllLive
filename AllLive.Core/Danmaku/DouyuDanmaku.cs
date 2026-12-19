@@ -30,6 +30,16 @@ namespace AllLive.Core.Danmaku
 
         public event EventHandler<LiveMessage> NewMessage;
         public event EventHandler<string> OnClose;
+
+        /// <summary>
+        /// 诊断日志回调（App 层注入到 LogHelper）。高能弹幕协议字段未完全公开，
+        /// 用限流日志记录未知消息类型与疑似高能标记的字段名/标记值（不记内容），
+        /// 便于实机确认。每个未知 type 每会话只报一次。
+        /// </summary>
+        public static Action<string> OnDiagnostic { get; set; }
+
+        private readonly HashSet<string> _diagnosedTypes = new HashSet<string>();
+        private int _diagnosedSuperChatCount = 0;
         private readonly string ServerUrl = "wss://danmuproxy.douyu.com:8506";
         Timer timer;
         WebSocket ws;
@@ -69,12 +79,32 @@ namespace AllLive.Core.Danmaku
                 string result = DeserializeDouyu(e.RawData);
                 if (result.Length != 0)
                 {
-                    var json = SttToJObject(result);
+                    var json = SttToJObject(result) as JObject;
+                    if (json == null)
+                    {
+                        return;
+                    }
                     var type = json["type"]?.ToString();
                     //斗鱼好像不会返回人气值
                     //有些直播间存在阴间弹幕，不知道什么情况
                     if (type == "chatmsg")
                     {
+                        var userName = GetString(json, "nn");
+                        var text = GetString(json, "txt");
+                        // 高能弹幕多路兼容识别（协议未完全公开，见 EmitSuperChat 注释）：
+                        // hl=1 为官方文档的“高亮弹幕标记”，cmt 为弹幕具体类型（0 普通），
+                        // exp 为经验值。任一强标记命中即同步进醒目留言 tab，
+                        // 普通弹幕流程保持不变（高能弹幕在官方界面同样出现在聊天区）。
+                        if (IsHighEnergyChat(json))
+                        {
+                            DiagnoseSuperChat("chatmsg", json);
+                            EmitSuperChat(
+                                userName,
+                                GetString(json, "ic", "face", "avatar"),
+                                text,
+                                GetInt(json, "exp", "price", "hn", "gc"));
+                        }
+
                         // 屏蔽机器人弹幕
                         if (json["dms"] == null)
                         {
@@ -83,10 +113,34 @@ namespace AllLive.Core.Danmaku
 
                         NewMessage?.Invoke(this, new LiveMessage()
                         {
-                            UserName = json["nn"].ToString(),
-                            Message = json["txt"].ToString(),
-                            Color= GetColor(json["col"].ToInt32())
+                            UserName = userName,
+                            Message = text,
+                            Color = GetColor(GetInt(json, "col"))
                         });
+                    }
+                    else if (type == "ssd")
+                    {
+                        // 官方第三方协议的“超级弹幕”：content 为内容，trid 为跳转房间。
+                        // 只收与本房间相关的，避免全站广播刷屏；字段缺失时放行。
+                        var rid = GetString(json, "rid");
+                        var trid = GetString(json, "trid");
+                        if (!string.IsNullOrEmpty(roomId)
+                            && !string.IsNullOrEmpty(rid) && !string.IsNullOrEmpty(trid)
+                            && rid != roomId && trid != roomId)
+                        {
+                            DiagnoseUnknownType(type, json);
+                            return;
+                        }
+                        DiagnoseSuperChat("ssd", json);
+                        EmitSuperChat(
+                            FirstNonEmpty(GetString(json, "nn", "sn", "uname", "username"), "超级弹幕"),
+                            GetString(json, "ic", "face", "avatar"),
+                            GetString(json, "content", "txt", "msg"),
+                            GetInt(json, "exp", "price", "gc"));
+                    }
+                    else if (!string.IsNullOrEmpty(type))
+                    {
+                        DiagnoseUnknownType(type, json);
                     }
 
                 }
@@ -96,6 +150,158 @@ namespace AllLive.Core.Danmaku
             {
                 Trace.WriteLine($"[DouyuDanmaku] Ws_OnMessage error: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// 高能弹幕识别。已确认（斗鱼第三方协议文档）：chatmsg 的 hl 为高亮标记
+        /// （1=高亮），cmt 为弹幕具体类型（0=普通），exp 为经验值。
+        /// 未确认高能弹幕卡的确切标记组合，故兼容：hl=1，或 cmt 非 0 且带 exp，
+        /// 或出现疑似字段 hndm/gn 且非空。普通弹幕三者皆无，不会误判。
+        /// </summary>
+        private static bool IsHighEnergyChat(JObject json)
+        {
+            if (GetInt(json, "hl") == 1)
+            {
+                return true;
+            }
+            if (GetInt(json, "cmt") != 0 && GetInt(json, "exp") > 0)
+            {
+                return true;
+            }
+            var marker = GetString(json, "hndm", "gndm");
+            return !string.IsNullOrEmpty(marker) && marker != "0";
+        }
+
+        private void EmitSuperChat(string userName, string face, string message, int price)
+        {
+            if (string.IsNullOrEmpty(message))
+            {
+                return;
+            }
+            var now = DateTime.Now;
+            var sc = new LiveSuperChatMessage()
+            {
+                UserName = FirstNonEmpty(userName, "斗鱼用户"),
+                Face = NormalizeFace(face),
+                Message = message,
+                // 斗鱼高能弹幕以经验值计（1 经验=1 贡献），无字段时为 0
+                Price = Math.Max(0, price),
+                StartTime = now,
+                // 与 B 站醒目留言一致的保留时长量级；KeepSC 开启时不清理
+                EndTime = now.AddMinutes(5),
+                BackgroundColor = "#FFF3E0",
+                BackgroundBottomColor = "#FF7F00",
+            };
+            NewMessage?.Invoke(this, new LiveMessage()
+            {
+                Type = LiveMessageType.SuperChat,
+                UserName = sc.UserName,
+                Message = sc.Message,
+                Color = DanmakuColor.FromRgb(255, 127, 0),
+                Data = sc,
+            });
+        }
+
+        private static string NormalizeFace(string face)
+        {
+            if (string.IsNullOrEmpty(face))
+            {
+                return string.Empty;
+            }
+            face = face.Trim();
+            if (face.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                || face.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                return face;
+            }
+            // ic 为头像路径片段（如 avatar/000/01/61/45），拼斗鱼头像 CDN
+            if (face.Contains("/"))
+            {
+                return "https://apic.douyucdn.cn/upload/" + face.Trim('/') + "_middle.jpg";
+            }
+            return string.Empty;
+        }
+
+        private void DiagnoseSuperChat(string source, JObject json)
+        {
+            if (_diagnosedSuperChatCount >= 5)
+            {
+                return;
+            }
+            _diagnosedSuperChatCount++;
+            Diagnostic(
+                $"[DouyuDanmaku] 高能/超级弹幕命中 source={source} hl={GetString(json, "hl")} " +
+                $"cmt={GetString(json, "cmt")} exp={GetString(json, "exp")} " +
+                $"fields={string.Join(",", json.Properties().Select(p => p.Name))}");
+        }
+
+        private void DiagnoseUnknownType(string type, JObject json)
+        {
+            lock (_diagnosedTypes)
+            {
+                if (_diagnosedTypes.Contains(type) || _diagnosedTypes.Count >= 30)
+                {
+                    return;
+                }
+                _diagnosedTypes.Add(type);
+            }
+            // 只记 type 与字段名，不记内容，避免日志膨胀与隐私问题
+            Diagnostic(
+                $"[DouyuDanmaku] 未处理消息 type={type} " +
+                $"fields={string.Join(",", json.Properties().Select(p => p.Name))}");
+        }
+
+        private static void Diagnostic(string message)
+        {
+            try
+            {
+                OnDiagnostic?.Invoke(message);
+            }
+            catch
+            {
+                // 诊断日志失败不影响弹幕
+            }
+            Trace.WriteLine(message);
+        }
+
+        private static string GetString(JObject json, params string[] keys)
+        {
+            foreach (var key in keys)
+            {
+                var value = json[key];
+                if (value != null && value.Type == JTokenType.String)
+                {
+                    var text = value.ToString().Trim();
+                    if (!string.IsNullOrEmpty(text))
+                    {
+                        return text;
+                    }
+                }
+            }
+            return string.Empty;
+        }
+
+        private static int GetInt(JObject json, params string[] keys)
+        {
+            foreach (var key in keys)
+            {
+                var value = json[key];
+                if (value == null)
+                {
+                    continue;
+                }
+                int parsed;
+                if (int.TryParse(value.ToString().Trim(), out parsed))
+                {
+                    return parsed;
+                }
+            }
+            return 0;
+        }
+
+        private static string FirstNonEmpty(string value, string fallback)
+        {
+            return string.IsNullOrEmpty(value) ? fallback : value;
         }
 
         private DanmakuColor GetColor(int type)

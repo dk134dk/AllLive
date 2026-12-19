@@ -839,9 +839,12 @@ namespace AllLive.UWP.Views
 
                 liveRoomVM.SiteLogo = siteInfo.Logo;
                 liveRoomVM.SiteName = siteInfo.Name;
-                // 醒目留言为哔哩哔哩专属功能，其他平台接口为空实现，给出明确提示
-                TxtSuperChatEmpty.Visibility = siteInfo.Name == "哔哩哔哩直播"
-                    ? Visibility.Collapsed : Visibility.Visible;
+                // 醒目留言空状态文案按平台区分（可见性由 XAML 按消息数绑定控制）：
+                // B 站为醒目留言，斗鱼为高能/超级弹幕，其他平台暂不支持。
+                TxtSuperChatEmpty.Text =
+                    siteInfo.Name == "斗鱼直播" ? "暂无高能弹幕（有人发送高能/超级弹幕时将显示在这里）" :
+                    siteInfo.Name == "哔哩哔哩直播" ? "暂无醒目留言" :
+                    "暂无醒目留言（该功能暂不支持当前平台）";
 
                 var data = pageArgs.Data as LiveRoomItem;
                 MessageCenter.ChangeTitle("", pageArgs.Site);
@@ -982,13 +985,13 @@ namespace AllLive.UWP.Views
             });
 
             //音量
-            var volume = SettingHelper.GetValue<double>(SettingHelper.PLAYER_VOLUME, 1.0);
+            var volume = SettingHelper.GetDefaultPlayerVolume();
             mediaPlayer.Volume = volume;
             SliderVolume.Value = volume;
             SliderVolume.ValueChanged += new RangeBaseValueChangedEventHandler((e, args) =>
             {
+                // 手动调节只影响本次播放，不回写默认音量设置
                 mediaPlayer.Volume = SliderVolume.Value;
-                SettingHelper.SetValue<double>(SettingHelper.PLAYER_VOLUME, SliderVolume.Value);
             });
             //亮度
             _brightness = SettingHelper.GetValue<double>(SettingHelper.PLAYER_BRIGHTNESS, 0);
@@ -1109,12 +1112,12 @@ namespace AllLive.UWP.Views
             });
 
             ////音量
-            var volume = SettingHelper.GetValue<double>(SettingHelper.PLAYER_VOLUME, 1.0);
+            var volume = SettingHelper.GetDefaultPlayerVolume();
             SliderVolume.Value = volume;
             SliderVolume.ValueChanged += new RangeBaseValueChangedEventHandler((e, args) =>
             {
+                // 手动调节只影响本次播放，不回写默认音量设置
                 mediaPlayer.Volume = SliderVolume.Value;
-                SettingHelper.SetValue<double>(SettingHelper.PLAYER_VOLUME, SliderVolume.Value);
             });
 
 

@@ -1044,9 +1044,9 @@
                                     x:Name="TxtSuperChatEmpty"
                                     Margin="12"
                                     Foreground="Gray"
-                                    Text="暂无醒目留言（该功能为哔哩哔哩专属，斗鱼/虎牙/抖音暂不支持）"
+                                    Text="暂无醒目留言"
                                     TextWrapping="Wrap"
-                                    Visibility="Collapsed" />
+                                    Visibility="{x:Bind Path=liveRoomVM.SuperChatMessages.Count, Mode=OneWay, Converter={StaticResource displayConvert}, ConverterParameter=0}" />
                             <ListView ItemsSource="{x:Bind Path=liveRoomVM.SuperChatMessages}" SelectionMode="None">
                                 <ListView.ItemContainerStyle>
                                     <Style TargetType="ListViewItem">

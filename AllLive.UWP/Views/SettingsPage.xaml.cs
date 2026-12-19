@@ -177,6 +177,20 @@ namespace AllLive.UWP.Views
                 });
             });
 
+            //默认音量（0~100%）：未设置时显示旧版上次音量记忆的生效值
+            sliderDefaultVolume.Value = Math.Round(SettingHelper.GetDefaultPlayerVolume() * 100);
+            txtDefaultVolume.Text = ((int)sliderDefaultVolume.Value) + "%";
+            sliderDefaultVolume.Loaded += new RoutedEventHandler((sender, e) =>
+            {
+                sliderDefaultVolume.ValueChanged += new RangeBaseValueChangedEventHandler((obj, args) =>
+                {
+                    txtDefaultVolume.Text = ((int)Math.Round(args.NewValue)) + "%";
+                    SettingHelper.SetValue<double>(
+                        SettingHelper.DEFAULT_PLAYER_VOLUME,
+                        Math.Round(args.NewValue) / 100.0);
+                });
+            });
+
             numFontsize.Value = SettingHelper.GetValue<double>(SettingHelper.MESSAGE_FONTSIZE, 14.0);
             numFontsize.Loaded += new RoutedEventHandler((sender, e) =>
             {
