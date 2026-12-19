@@ -37,7 +37,7 @@ namespace AllLive.UWP.Helper
         /// <summary>
         /// 右侧详情宽度
         /// </summary>
-        public const string RIGHT_DETAIL_WIDTH = "PlayerRightDetailWidth";
+        public const string RIGHT_DETAIL_WIDTH = "PlayerRightDetailWidthV2";
 
         /// <summary>
         /// 新窗口打开直播间

@@ -896,7 +896,7 @@ namespace AllLive.UWP.Views
         private void LoadSetting()
         {
             //右侧宽度
-            var width = Math.Max(340, SettingHelper.GetValue<double>(SettingHelper.RIGHT_DETAIL_WIDTH, 340));
+            var width = Math.Max(300, SettingHelper.GetValue<double>(SettingHelper.RIGHT_DETAIL_WIDTH, 300));
             ColumnRight.Width = new GridLength(width, GridUnitType.Pixel);
             GridRight.SizeChanged += new SizeChangedEventHandler((sender, args) =>
             {
@@ -1405,9 +1405,9 @@ namespace AllLive.UWP.Views
             }
             else
             {
-                var width = Math.Max(340, SettingHelper.GetValue<double>(SettingHelper.RIGHT_DETAIL_WIDTH, 340));
+                var width = Math.Max(300, SettingHelper.GetValue<double>(SettingHelper.RIGHT_DETAIL_WIDTH, 300));
                 ColumnRight.Width = new GridLength(width, GridUnitType.Pixel);
-                ColumnRight.MinWidth = 340;
+                ColumnRight.MinWidth = 300;
                 GridRight.Visibility = Visibility.Visible;
             }
         }

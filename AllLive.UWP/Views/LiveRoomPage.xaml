@@ -74,8 +74,8 @@
                 <ColumnDefinition />
                 <ColumnDefinition
                     x:Name="ColumnRight"
-                    Width="340"
-                    MinWidth="340" />
+                    Width="300"
+                    MinWidth="300" />
             </Grid.ColumnDefinitions>
             <Button
                 x:Name="BtnFoucs"
