@@ -93,22 +93,11 @@ namespace AllLive.Core.Danmaku
                     {
                         var userName = GetString(json, "nn");
                         var text = GetString(json, "txt");
-                        // 高能弹幕识别（见 IsHighEnergyChat 注释）：实机确认 hl=1 只是
-                        // 彩色/高亮弹幕，不能作为高能判据。普通弹幕流程保持不变
-                        // （高能弹幕在官方界面同样出现在聊天区）。
-                        if (IsHighEnergyChat(json))
-                        {
-                            DiagnoseSuperChat("chatmsg", json);
-                            EmitSuperChat(
-                                userName,
-                                GetString(json, "ic", "face", "avatar"),
-                                text,
-                                GetInt(json, "exp", "price", "hn", "gc"));
-                        }
-                        else
-                        {
-                            DiagnoseChatFields(json);
-                        }
+                        // 普通弹幕不再猜测高能判据：协议文档中 cmt 仅为弹幕具体类型
+                        // （0=普通）、hl 仅为高亮标记，均不能证明是高能弹幕；
+                        // 此前 cmt!=0 && exp>0 的启发式会把普通弹幕误报进醒目留言区。
+                        // 仅保留诊断日志，便于日后用实机字段确认真实标记。
+                        DiagnoseChatFields(json);
 
                         // 屏蔽机器人弹幕
                         if (json["dms"] == null)
@@ -125,35 +114,40 @@ namespace AllLive.Core.Danmaku
                     }
                     else if (type == "ssd")
                     {
-                        // 官方第三方协议的“超级弹幕”：content 为内容，trid 为跳转房间。
-                        // 只收与本房间相关的，避免全站广播刷屏；字段缺失时放行。
-                        var rid = GetString(json, "rid");
-                        var trid = GetString(json, "trid");
-                        if (!string.IsNullOrEmpty(roomId)
-                            && !string.IsNullOrEmpty(rid) && !string.IsNullOrEmpty(trid)
-                            && rid != roomId && trid != roomId)
-                        {
-                            DiagnoseUnknownType(type, json);
-                            return;
-                        }
-                        DiagnoseSuperChat("ssd", json);
-                        EmitSuperChat(
-                            FirstNonEmpty(GetString(json, "nn", "sn", "uname", "username"), "超级弹幕"),
-                            GetString(json, "ic", "face", "avatar"),
-                            GetString(json, "content", "txt", "msg"),
-                            GetInt(json, "exp", "price", "gc"));
+                        // ssd 是官方第三方协议的“超级弹幕”全站广播（火箭弹幕类），
+                        // 不是本房间的付费高能弹幕。按需求只显示当前直播间的高能弹幕，
+                        // 全站广播一律不进醒目留言区，仅留诊断日志。
+                        DiagnoseSuperChat("ssd_ignored", json);
+                        return;
                     }
                     else if (type == "comm_chatmsg")
                     {
-                        // 2026-12-20 实机日志发现：带 cprice/crealPrice/csuperScreen 的
-                        // 付费弹幕类型，chatmsg 为嵌套的普通弹幕对象。按高能弹幕处理。
+                        // 带 cprice/crealPrice/csuperScreen 的付费弹幕类型，
+                        // chatmsg 为嵌套的普通弹幕对象。此前无条件显示会误报，
+                        // 现要求强证据才进醒目留言区（宁缺毋滥）：
+                        // 1) 实付价格 crealPrice/cprice 必须大于 0；
+                        // 2) csuperScreen 若明确为 0/false 则不是上屏高能弹幕；
+                        // 3) 房间号若存在（外层或嵌套 chatmsg 的 rid）必须等于当前房间。
                         var nested = json["chatmsg"] as JObject;
+                        var price = GetInt(json, "crealPrice", "cprice");
+                        var superScreen = GetString(json, "csuperScreen");
+                        var msgRoomId = FirstNonEmpty(
+                            GetString(json, "rid"),
+                            nested != null ? GetString(nested, "rid") : string.Empty);
+                        if (price <= 0
+                            || superScreen == "0"
+                            || string.Equals(superScreen, "false", StringComparison.OrdinalIgnoreCase)
+                            || (!string.IsNullOrEmpty(msgRoomId) && msgRoomId != roomId))
+                        {
+                            DiagnoseSuperChat("comm_chatmsg_rejected", json);
+                            return;
+                        }
                         DiagnoseSuperChat("comm_chatmsg", json);
                         EmitSuperChat(
                             nested != null ? GetString(nested, "nn") : GetString(json, "nn", "sn"),
                             nested != null ? GetString(nested, "ic") : GetString(json, "ic"),
                             nested != null ? GetString(nested, "txt") : GetString(json, "txt", "txt1", "content"),
-                            GetInt(json, "crealPrice", "cprice", "exp"));
+                            price);
                     }
                     else if (!string.IsNullOrEmpty(type))
                     {
@@ -170,23 +164,18 @@ namespace AllLive.Core.Danmaku
         }
 
         /// <summary>
-        /// 高能弹幕识别。已确认（斗鱼第三方协议文档）：chatmsg 的 hl 为高亮标记
-        /// （1=高亮），cmt 为弹幕具体类型（0=普通），exp 为经验值。
-        /// 2026-12-20 实机确认：hl=1 大量出现在普通彩色弹幕上（醒目留言里
-        /// 短时间堆积 83 条且经验值均为 0），故 hl 不再作为判据。
-        /// 现判据：cmt 非 0 且带经验值 exp，或出现疑似字段 hndm/gndm 且非空。
-        /// 高能弹幕以经验值计贡献，真实高能应带 exp；若实机仍不显示，
-        /// 靠诊断日志的字段名再定位真实标记。
+        /// 高能弹幕识别说明：斗鱼第三方协议文档只定义了 chatmsg 的
+        /// cmt（弹幕具体类型，0=普通）与 hl（高亮标记），没有公开高能弹幕标记；
+        /// Simple Live 系与 pure_live 系客户端也都没有实现斗鱼高能/醒目留言
+        /// （醒目留言只做 B站/虎牙）。因此不再用 cmt/exp/hl 等字段猜测，
+        /// 醒目留言区只收当前直播间的付费高能弹幕：带实付价格且属于
+        /// 本房间的 comm_chatmsg；ssd 全站超级弹幕广播一律不显示。
         /// </summary>
-        private static bool IsHighEnergyChat(JObject json)
-        {
-            if (GetInt(json, "cmt") != 0 && GetInt(json, "exp") > 0)
-            {
-                return true;
-            }
-            var marker = GetString(json, "hndm", "gndm");
-            return !string.IsNullOrEmpty(marker) && marker != "0";
-        }
+
+        // 同一条付费弹幕可能重复到达，
+        // 30 秒内同用户同内容只显示一次。
+        private readonly System.Collections.Generic.Dictionary<string, DateTime> _recentSuperChats
+            = new System.Collections.Generic.Dictionary<string, DateTime>();
 
         private void EmitSuperChat(string userName, string face, string message, int price)
         {
@@ -194,14 +183,28 @@ namespace AllLive.Core.Danmaku
             {
                 return;
             }
+            var dedupeKey = (userName ?? string.Empty) + "\n" + message;
+            DateTime lastEmit;
+            if (_recentSuperChats.TryGetValue(dedupeKey, out lastEmit)
+                && (DateTime.Now - lastEmit).TotalSeconds < 30)
+            {
+                return;
+            }
+            _recentSuperChats[dedupeKey] = DateTime.Now;
+            if (_recentSuperChats.Count > 200)
+            {
+                _recentSuperChats.Clear();
+                _recentSuperChats[dedupeKey] = DateTime.Now;
+            }
             var now = DateTime.Now;
             var sc = new LiveSuperChatMessage()
             {
                 UserName = FirstNonEmpty(userName, "斗鱼用户"),
                 Face = NormalizeFace(face),
                 Message = message,
-                // 斗鱼高能弹幕以经验值计（1 经验=1 贡献），无字段时为 0
+                // 斗鱼高能弹幕按条付费（通常 10 鱼翅起），价格单位为鱼翅
                 Price = Math.Max(0, price),
+                PriceUnit = " 鱼翅",
                 StartTime = now,
                 // 与 B 站醒目留言一致的保留时长量级；KeepSC 开启时不清理
                 EndTime = now.AddMinutes(5),
@@ -249,6 +252,7 @@ namespace AllLive.Core.Danmaku
                 $"[DouyuDanmaku] 高能/超级弹幕命中 source={source} hl={GetString(json, "hl")} " +
                 $"cmt={GetString(json, "cmt")} exp={GetString(json, "exp")} " +
                 $"cprice={GetString(json, "cprice")} crealPrice={GetString(json, "crealPrice")} " +
+                $"csuperScreen={GetString(json, "csuperScreen")} rid={GetString(json, "rid")} roomId={roomId} " +
                 $"fields={string.Join(",", json.Properties().Select(p => p.Name))}");
         }
 

@@ -74,8 +74,8 @@
                 <ColumnDefinition />
                 <ColumnDefinition
                     x:Name="ColumnRight"
-                    Width="310"
-                    MinWidth="310" />
+                    Width="320"
+                    MinWidth="320" />
             </Grid.ColumnDefinitions>
             <Button
                 x:Name="BtnFoucs"
@@ -126,7 +126,7 @@
                                                         Foreground="Black"
                                                         Text="{x:Bind Path=UserName}" />
                                                     <TextBlock FontSize="12" Foreground="Gray">
-                                                        ￥<Run Text="{x:Bind Path=Price}" /></TextBlock>
+                                                        <Run Text="{x:Bind Path=PriceText}" /></TextBlock>
                                                 </StackPanel>
                                                 <TextBlock
                                                     Grid.Column="2"
@@ -1096,7 +1096,7 @@
                                                             Foreground="Black"
                                                             Text="{x:Bind Path=UserName}" />
                                                         <TextBlock FontSize="12" Foreground="Gray">
-                                                            ￥<Run Text="{x:Bind Path=Price}" /></TextBlock>
+                                                            <Run Text="{x:Bind Path=PriceText}" /></TextBlock>
                                                     </StackPanel>
                                                     <TextBlock
                                                         Grid.Column="2"

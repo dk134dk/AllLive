@@ -61,6 +61,9 @@ namespace AllLive.UWP.Views
         // 播放页关注列表：刷新防重入 + 序号丢弃过期结果
         private bool _followLoading = false;
         private int _followRefreshSeq = 0;
+        // 切房/播放器代次：过期 SetPlayer 与旧播放器事件一律丢弃
+        private bool _switchingRoom = false;
+        private int _playerSeq = 0;
         private const int FOLLOW_TAB_INDEX = 3;
         DispatcherTimer timer_focus;
         DispatcherTimer controlTimer;
@@ -92,6 +95,7 @@ namespace AllLive.UWP.Views
           
             liveRoomVM.ChangedPlayUrl += LiveRoomVM_ChangedPlayUrl;
             liveRoomVM.AddDanmaku += LiveRoomVM_AddDanmaku;
+            liveRoomVM.LoadFailed += LiveRoomVM_LoadFailed;
             //每过2秒就设置焦点
             timer_focus = new DispatcherTimer() { Interval = TimeSpan.FromSeconds(2) };
             timer_focus.Tick += Timer_focus_Tick;
@@ -157,6 +161,7 @@ namespace AllLive.UWP.Views
             {
                 liveRoomVM.ChangedPlayUrl -= LiveRoomVM_ChangedPlayUrl;
                 liveRoomVM.AddDanmaku -= LiveRoomVM_AddDanmaku;
+                liveRoomVM.LoadFailed -= LiveRoomVM_LoadFailed;
             }
             
             // 取消 MediaPlayer 事件订阅
@@ -260,6 +265,11 @@ namespace AllLive.UWP.Views
         {
             await this.Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
             {
+                // 切房拆旧播放器触发的 Ended 不是新房间断流，忽略
+                if (_switchingRoom || liveRoomVM.Loading)
+                {
+                    return;
+                }
                 if (liveRoomVM.Living)
                 {
                     // 直播流 URL 过期 / CDN 主动断开：重新拉流（限制次数避免死循环）
@@ -316,7 +326,12 @@ namespace AllLive.UWP.Views
         {
             await this.Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
             {
-
+                // 切房拆旧播放器触发的 Failed 不是新房间失败，忽略，
+                // 否则会拿旧线路重拉流并与新房间加载互相覆盖、卡在转圈。
+                if (_switchingRoom || liveRoomVM.Loading)
+                {
+                    return;
+                }
                 PlayError();
             });
 
@@ -575,8 +590,21 @@ namespace AllLive.UWP.Views
         {
             _ = SetPlayer(e);
         }
+
+        private void LiveRoomVM_LoadFailed(object sender, string message)
+        {
+            // 加载/取流失败必须收尾转圈并提示，不再永久转圈无反应
+            _bufferingStartedAt = null;
+            PlayerLoading.Visibility = Visibility.Collapsed;
+            if (!string.IsNullOrEmpty(message))
+            {
+                Utils.ShowMessageToast(message);
+            }
+        }
+
         private async Task SetPlayer(string url)
         {
+            int seq = ++_playerSeq;
             try
             {
                 _bufferingStartedAt = null;
@@ -625,17 +653,28 @@ namespace AllLive.UWP.Views
                     config.FFmpegOptions.Add("user_agent", HUYA_PLAY_UA);
                     config.FFmpegOptions.Add("headers", "Origin: https://www.huya.com\r\nReferer: https://www.huya.com/\r\n");
                 }
+                FFmpegInteropX.FFmpegMediaSource created;
                 try
                 {
-                    interopMSS = await FFmpegMediaSource.CreateFromUriAsync(url, config);
+                    created = await FFmpegMediaSource.CreateFromUriAsync(url, config);
                 }
                 catch (Exception ex)
                 {
                     LogHelper.Log("播放器初始化失败", LogType.ERROR, ex);
-                    PlayError();
+                    if (seq == _playerSeq)
+                    {
+                        PlayError();
+                    }
                     return;
                 }
 
+                // 创建期间已切房/换源：丢弃过期源，不覆盖新房间播放器
+                if (seq != _playerSeq)
+                {
+                    created.Dispose();
+                    return;
+                }
+                interopMSS = created;
                 mediaPlayer.AutoPlay = true;
                 mediaPlayer.Volume = SliderVolume.Value;
                 mediaPlayer.Source = interopMSS.CreateMediaPlaybackItem();
@@ -643,15 +682,27 @@ namespace AllLive.UWP.Views
             }
             catch (Exception ex)
             {
-                Utils.ShowMessageToast("播放失败" + ex.Message);
+                if (seq == _playerSeq)
+                {
+                    PlayerLoading.Visibility = Visibility.Collapsed;
+                    Utils.ShowMessageToast("播放失败" + ex.Message);
+                }
             }
 
         }
 
         private async void PlayError()
         {
+            if (_switchingRoom || liveRoomVM.Loading)
+            {
+                return;
+            }
             if (liveRoomVM.CurrentLine == null || liveRoomVM.Lines == null || liveRoomVM.Lines.Count == 0)
             {
+                // 无可用线路时收尾转圈并提示，不再永久转圈
+                _bufferingStartedAt = null;
+                PlayerLoading.Visibility = Visibility.Collapsed;
+                Utils.ShowMessageToast("播放失败，请刷新重试");
                 return;
             }
 
@@ -764,6 +815,8 @@ namespace AllLive.UWP.Views
             // 缓冲卡顿超时自动恢复（直播流僵死时不一定触发 MediaFailed/MediaEnded）
             if (_bufferingStartedAt.HasValue
                 && !_isRecoveringFromStall
+                && !_switchingRoom
+                && liveRoomVM?.Loading != true
                 && liveRoomVM?.Living == true
                 && (DateTime.UtcNow - _bufferingStartedAt.Value).TotalSeconds >= BUFFERING_STALL_SECONDS)
             {
@@ -896,7 +949,7 @@ namespace AllLive.UWP.Views
         private void LoadSetting()
         {
             //右侧宽度
-            var width = Math.Max(310, SettingHelper.GetValue<double>(SettingHelper.RIGHT_DETAIL_WIDTH, 310));
+            var width = Math.Max(320, SettingHelper.GetValue<double>(SettingHelper.RIGHT_DETAIL_WIDTH, 320));
             ColumnRight.Width = new GridLength(width, GridUnitType.Pixel);
             GridRight.SizeChanged += new SizeChangedEventHandler((sender, args) =>
             {
@@ -1405,9 +1458,9 @@ namespace AllLive.UWP.Views
             }
             else
             {
-                var width = Math.Max(310, SettingHelper.GetValue<double>(SettingHelper.RIGHT_DETAIL_WIDTH, 310));
+                var width = Math.Max(320, SettingHelper.GetValue<double>(SettingHelper.RIGHT_DETAIL_WIDTH, 320));
                 ColumnRight.Width = new GridLength(width, GridUnitType.Pixel);
-                ColumnRight.MinWidth = 310;
+                ColumnRight.MinWidth = 320;
                 GridRight.Visibility = Visibility.Visible;
             }
         }
@@ -1560,7 +1613,7 @@ namespace AllLive.UWP.Views
 
         // 点击关注项在当前页切换房间（不新开页面、不堆返回栈）：
         // 停旧播放器/弹幕的方式与底部“刷新”一致，再以新房间参数重新 LoadData。
-        private void FollowList_ItemClick(object sender, ItemClickEventArgs e)
+        private async void FollowList_ItemClick(object sender, ItemClickEventArgs e)
         {
             var item = e.ClickedItem as FavoriteItem;
             if (item == null)
@@ -1573,7 +1626,7 @@ namespace AllLive.UWP.Views
                 RightPivot.SelectedIndex = 0;
                 return;
             }
-            if (liveRoomVM.Loading)
+            if (liveRoomVM.Loading || _switchingRoom)
             {
                 return;
             }
@@ -1584,37 +1637,50 @@ namespace AllLive.UWP.Views
                 return;
             }
 
-            if (mediaPlayer != null)
+            _switchingRoom = true;
+            _playerSeq++;
+            PlayerLoading.Visibility = Visibility.Visible;
+            PlayerLoadText.Text = "切换直播间中";
+            try
             {
-                mediaPlayer.Pause();
-                mediaPlayer.Source = null;
-            }
-            if (interopMSS != null)
-            {
-                interopMSS.Dispose();
-                interopMSS = null;
-            }
-            _bufferingStartedAt = null;
-            _playRetryCount = 0;
-            liveRoomVM.Stop();
-            // Stop 只清聊天消息，醒目留言与弹幕浮层需单独清，避免串到新房间
-            liveRoomVM.SuperChatMessages.Clear();
-            DanmuControl.ClearAll();
-
-            pageArgs = new PageArgs()
-            {
-                Site = siteInfo.LiveSite,
-                Data = new LiveRoomItem()
+                if (mediaPlayer != null)
                 {
-                    RoomID = item.RoomID,
-                    UserName = item.UserName,
+                    mediaPlayer.Pause();
+                    mediaPlayer.Source = null;
                 }
-            };
-            liveRoomVM.SiteLogo = siteInfo.Logo;
-            liveRoomVM.SiteName = siteInfo.Name;
-            UpdateSuperChatEmptyText(siteInfo.Name);
-            RightPivot.SelectedIndex = 0;
-            liveRoomVM.LoadData(siteInfo.LiveSite, item.RoomID);
+                if (interopMSS != null)
+                {
+                    interopMSS.Dispose();
+                    interopMSS = null;
+                }
+                _bufferingStartedAt = null;
+                _playRetryCount = 0;
+                // 必须等旧房间停完再加载新房间。此前 Stop() 是 async void 未等待，
+                // 旧停止流程会在后台把新房间的弹幕对象置空，并与新加载竞态卡转圈。
+                await liveRoomVM.StopAsync();
+                // StopAsync 只清聊天消息，醒目留言与弹幕浮层需单独清，避免串到新房间
+                liveRoomVM.SuperChatMessages.Clear();
+                DanmuControl.ClearAll();
+
+                pageArgs = new PageArgs()
+                {
+                    Site = siteInfo.LiveSite,
+                    Data = new LiveRoomItem()
+                    {
+                        RoomID = item.RoomID,
+                        UserName = item.UserName,
+                    }
+                };
+                liveRoomVM.SiteLogo = siteInfo.Logo;
+                liveRoomVM.SiteName = siteInfo.Name;
+                UpdateSuperChatEmptyText(siteInfo.Name);
+                RightPivot.SelectedIndex = 0;
+                liveRoomVM.LoadData(siteInfo.LiveSite, item.RoomID);
+            }
+            finally
+            {
+                _switchingRoom = false;
+            }
         }
 
         private void PlayBtnExitFullWindow_Click(object sender, RoutedEventArgs e)
@@ -1783,22 +1849,33 @@ namespace AllLive.UWP.Views
             Utils.ShowMessageToast("已复制链接到剪切板");
         }
 
-        private void BottomBtnRefresh_Click(object sender, RoutedEventArgs e)
+        private async void BottomBtnRefresh_Click(object sender, RoutedEventArgs e)
         {
-            if (liveRoomVM.Loading) return;
-            if (mediaPlayer != null)
+            if (liveRoomVM.Loading || _switchingRoom) return;
+            _switchingRoom = true;
+            _playerSeq++;
+            PlayerLoading.Visibility = Visibility.Visible;
+            PlayerLoadText.Text = "刷新中";
+            try
             {
-                mediaPlayer.Pause();
-                mediaPlayer.Source = null;
-            }
-            if (interopMSS != null)
-            {
-                interopMSS.Dispose();
-                interopMSS = null;
-            }
+                if (mediaPlayer != null)
+                {
+                    mediaPlayer.Pause();
+                    mediaPlayer.Source = null;
+                }
+                if (interopMSS != null)
+                {
+                    interopMSS.Dispose();
+                    interopMSS = null;
+                }
 
-            liveRoomVM?.Stop();
-            liveRoomVM.LoadData(pageArgs.Site, liveRoomVM.RoomID);
+                await liveRoomVM.StopAsync();
+                liveRoomVM.LoadData(pageArgs.Site, liveRoomVM.RoomID);
+            }
+            finally
+            {
+                _switchingRoom = false;
+            }
         }
 
         private void XboxSuperChat_ItemClick(object sender, ItemClickEventArgs e)

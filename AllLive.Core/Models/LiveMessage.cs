@@ -56,6 +56,15 @@ namespace AllLive.Core.Models
         public string Face { get; set; }
         public string Message { get; set; }
         public int Price { get; set; }
+        /// <summary>
+        /// 价格单位后缀。为空时按人民币显示（B站醒目留言）；
+        /// 斗鱼高能弹幕按鱼翅付费，设为" 鱼翅"，避免误标为￥。
+        /// </summary>
+        public string PriceUnit { get; set; }
+        public string PriceText
+        {
+            get { return string.IsNullOrEmpty(PriceUnit) ? "￥" + Price : Price + PriceUnit; }
+        }
         public DateTime StartTime { get; set; }
         public DateTime EndTime { get; set; }
         public string BackgroundColor { get; set; }

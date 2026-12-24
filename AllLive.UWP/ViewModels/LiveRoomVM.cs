@@ -23,6 +23,12 @@ namespace AllLive.UWP.ViewModels
         SettingVM settingVM;
         public event EventHandler<string> ChangedPlayUrl;
         public event EventHandler<LiveMessage> AddDanmaku;
+        /// <summary>加载/取流失败通知，页面据此隐藏转圈并提示，避免永久转圈。</summary>
+        public event EventHandler<string> LoadFailed;
+
+        // 房间加载代次：每次 LoadData/Stop 递增，过期流程的结果一律丢弃，
+        // 防止切房时旧房间的详情/画质/播放地址覆盖新房间。
+        private int _loadSeq = 0;
 
         // 弹幕消息队列和批量处理
         private readonly ConcurrentQueue<LiveMessage> _messageQueue = new ConcurrentQueue<LiveMessage>();
@@ -245,14 +251,28 @@ namespace AllLive.UWP.ViewModels
 
         public async void LoadData(ILiveSite site, object roomId)
         {
+            int seq = ++_loadSeq;
             try
             {
                 LogHelper.Log("[LiveRoomVM.LoadData] 开始加载房间数据", LogType.DEBUG);
                 Loading = true;
                 Site = site;
-
                 RoomId = roomId;
+                // 切房先清旧状态，避免旧画质/线路/在播标记串到新房间，
+                // 也避免旧房间的播放失败恢复逻辑误判为新房间在播。
+                detail = null;
+                Living = false;
+                qualities = null;
+                DoPropertyChanged("Qualities");
+                currentQuality = null;
+                DoPropertyChanged("CurrentQuality");
+                lines = null;
+                DoPropertyChanged("Lines");
+                currentLine = null;
+                DoPropertyChanged("CurrentLine");
+
                 var result = await Site.GetRoomDetail(roomId);
+                if (seq != _loadSeq) return;
                 detail = result;
                 RoomID = result.RoomID;
 
@@ -268,7 +288,7 @@ namespace AllLive.UWP.ViewModels
                 }
                 Living = result.Status;
                 //加载SC
-                LoadSuperChat();
+                LoadSuperChat(seq);
                 //检查收藏情况
                 FavoriteID = DatabaseHelper.CheckFavorite(RoomID, Site.Name);
                 IsFavorite = FavoriteID != null;
@@ -277,7 +297,8 @@ namespace AllLive.UWP.ViewModels
                 // Release 不写 DEBUG，故用 INFO；每种未知 type 每会话至多一行。
                 AllLive.Core.Danmaku.DouyuDanmaku.OnDiagnostic =
                     message => LogHelper.Log(message, LogType.INFO);
-                LiveDanmaku = Site.GetDanmaku();
+                var danmaku = Site.GetDanmaku();
+                LiveDanmaku = danmaku;
                 Messages.Add(new LiveMessage()
                 {
                     Type = LiveMessageType.Chat,
@@ -285,31 +306,41 @@ namespace AllLive.UWP.ViewModels
                     Message = "开始接收弹幕"
                 });
 
-                LiveDanmaku.NewMessage += LiveDanmaku_NewMessage;
-                LiveDanmaku.OnClose += LiveDanmaku_OnClose;
-                // Stop() 会 Dispose 定时器，同一 VM 再次 LoadData（刷新/重进房间）前必须重建，
+                danmaku.NewMessage += LiveDanmaku_NewMessage;
+                danmaku.OnClose += LiveDanmaku_OnClose;
+                // StopAsync() 会 Dispose 定时器，同一 VM 再次 LoadData（刷新/切房）前必须重建，
                 // 否则访问已释放 Timer 的 Enabled 会抛 ObjectDisposedException 并中断加载。
                 EnsureMessageProcessTimer();
                 if (!_messageProcessTimer.Enabled)
                 {
                     _messageProcessTimer.Start();
                 }
-                await LiveDanmaku.Start(result.DanmakuData);
+                // 弹幕连接不阻塞取流：此前 await Start 在取画质之前，
+                // 弹幕 ws.Connect 无超时一旦挂住，播放地址永远不会去取、一直转圈。
+                _ = StartDanmakuAsync(danmaku, result.DanmakuData, seq);
+
                 if (detail.Status)
                 {
-                    var qualities = await Site.GetPlayQuality(result);
+                    var playQualities = await Site.GetPlayQuality(result);
+                    if (seq != _loadSeq) return;
                     if (Site.Name == "虎牙直播")
                     {
                         //HDR无法播放
-                        qualities = qualities.Where(x => !x.Quality.Contains("HDR")).ToList();
+                        playQualities = playQualities.Where(x => !x.Quality.Contains("HDR")).ToList();
                     }
-                    Qualities = qualities;
+                    Qualities = playQualities;
                     if (Qualities != null && Qualities.Count > 0)
                     {
                         CurrentQuality = Qualities[0];
                     }
-                    // var u = await Site.GetPlayUrls(result, q[0]);
-                    //ChangedPlayUrl?.Invoke(this, u[0]);
+                    else
+                    {
+                        LoadFailed?.Invoke(this, "未获取到播放画质，请稍后刷新重试");
+                    }
+                }
+                else
+                {
+                    LoadFailed?.Invoke(this, result.IsRecord ? "该房间正在轮播/回放，暂无法播放" : "该房间未开播");
                 }
                 DatabaseHelper.AddHistory(new Models.HistoryItem()
                 {
@@ -322,11 +353,46 @@ namespace AllLive.UWP.ViewModels
             }
             catch (Exception ex)
             {
-                HandleError(ex);
+                if (seq == _loadSeq)
+                {
+                    HandleError(ex);
+                    LoadFailed?.Invoke(this, "直播间加载失败，请刷新重试");
+                }
             }
             finally
             {
-                Loading = false;
+                if (seq == _loadSeq)
+                {
+                    Loading = false;
+                }
+            }
+        }
+
+        private async Task StartDanmakuAsync(ILiveDanmaku danmaku, object danmakuData, int seq)
+        {
+            try
+            {
+                var startTask = danmaku.Start(danmakuData);
+                var completed = await Task.WhenAny(startTask, Task.Delay(8000));
+                if (completed != startTask)
+                {
+                    LogHelper.Log("[LiveRoomVM] 弹幕连接超时（8s），不阻塞播放", LogType.INFO);
+                }
+                else
+                {
+                    await startTask;
+                }
+                // 连接完成时若已切房，立即停掉这个过期连接，避免多房间弹幕叠加
+                if (seq != _loadSeq)
+                {
+                    danmaku.NewMessage -= LiveDanmaku_NewMessage;
+                    danmaku.OnClose -= LiveDanmaku_OnClose;
+                    await danmaku.Stop();
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.Log("[LiveRoomVM] 弹幕连接失败", LogType.ERROR, ex);
             }
         }
 
@@ -430,6 +496,14 @@ namespace AllLive.UWP.ViewModels
 
         public async void LoadPlayUrl()
         {
+            int seq = _loadSeq;
+            var site = Site;
+            var roomDetail = detail;
+            var quality = CurrentQuality;
+            if (site == null || roomDetail == null || quality == null)
+            {
+                return;
+            }
             try
             {
                 // 断流重连时尽量保持原线路索引（对齐 pure_live changeLine / refresh）
@@ -440,10 +514,16 @@ namespace AllLive.UWP.ViewModels
                     if (idx >= 0) preferIndex = idx;
                 }
 
-                var data = await Site.GetPlayUrls(detail, CurrentQuality);
-                if (data.Count == 0)
+                var data = await site.GetPlayUrls(roomDetail, quality);
+                // 切房后旧房间的播放地址直接丢弃，不覆盖新房间
+                if (seq != _loadSeq || detail != roomDetail)
+                {
+                    return;
+                }
+                if (data == null || data.Count == 0)
                 {
                     Utils.ShowMessageToast("加载播放地址失败");
+                    LoadFailed?.Invoke(this, "加载播放地址失败，请刷新重试");
                     return;
                 }
                 List<PlayurlLine> ls = new List<PlayurlLine>();
@@ -465,7 +545,11 @@ namespace AllLive.UWP.ViewModels
             catch (Exception ex)
             {
                 LogHelper.Log("[LiveRoomVM.LoadPlayUrl] 加载播放地址失败", LogType.ERROR, ex);
-                Utils.ShowMessageToast("加载播放地址失败");
+                if (seq == _loadSeq)
+                {
+                    Utils.ShowMessageToast("加载播放地址失败");
+                    LoadFailed?.Invoke(this, "加载播放地址失败，请刷新重试");
+                }
             }
 
 
@@ -473,12 +557,16 @@ namespace AllLive.UWP.ViewModels
 
         }
 
-        public async void LoadSuperChat()
+        public async void LoadSuperChat(int seq)
         {
             try
             {
                 var data = await Site.GetSuperChatMessages(RoomID);
-                if (data.Count > 0)
+                if (seq != _loadSeq)
+                {
+                    return;
+                }
+                if (data != null && data.Count > 0)
                 {
                     foreach (var item in data)
                     {
@@ -495,6 +583,10 @@ namespace AllLive.UWP.ViewModels
         }
         private async void LiveDanmaku_OnClose(object sender, string e)
         {
+            if (sender != LiveDanmaku)
+            {
+                return;
+            }
 
             await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
             {
@@ -542,6 +634,11 @@ namespace AllLive.UWP.ViewModels
 
         private void LiveDanmaku_NewMessage(object sender, LiveMessage e)
         {
+            // 已切房的旧弹幕连接消息一律丢弃，避免串房
+            if (sender != LiveDanmaku)
+            {
+                return;
+            }
             // Online 和 SuperChat 立即处理
             if (e.Type == LiveMessageType.Online)
             {
@@ -577,6 +674,18 @@ namespace AllLive.UWP.ViewModels
 
         public async void Stop()
         {
+            await StopAsync();
+        }
+
+        /// <summary>
+        /// 可等待的停止：切房/刷新时必须 await 完成后再 LoadData。
+        /// 先递增代次并摘掉 LiveDanmaku 引用再等待，避免旧停止流程
+        /// 在后台完成后把新房间的弹幕对象置空（此前切房转圈/串房的主因之一）。
+        /// 弹幕 Stop 最多等 3 秒，超时放弃等待、不阻塞切房。
+        /// </summary>
+        public async Task StopAsync()
+        {
+            _loadSeq++;
             _messageProcessTimer?.Stop();
             _messageProcessTimer?.Dispose();
             _messageProcessTimer = null;
@@ -586,14 +695,21 @@ namespace AllLive.UWP.ViewModels
             // 清空消息队列
             while (_messageQueue.TryDequeue(out _)) { }
             Messages.Clear();
-            if (LiveDanmaku != null)
+            var danmaku = LiveDanmaku;
+            LiveDanmaku = null;
+            if (danmaku != null)
             {
-                LiveDanmaku.NewMessage -= LiveDanmaku_NewMessage;
-                LiveDanmaku.OnClose -= LiveDanmaku_OnClose;
-                await LiveDanmaku.Stop();
-                LiveDanmaku = null;
+                danmaku.NewMessage -= LiveDanmaku_NewMessage;
+                danmaku.OnClose -= LiveDanmaku_OnClose;
+                try
+                {
+                    await Task.WhenAny(danmaku.Stop(), Task.Delay(3000));
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.Log("[LiveRoomVM.StopAsync] 停止弹幕失败", LogType.ERROR, ex);
+                }
             }
-
         }
     }
 
@@ -617,6 +733,7 @@ namespace AllLive.UWP.ViewModels
             Face = message.Face;
             Message = message.Message;
             Price = message.Price;
+            PriceUnit = message.PriceUnit;
             StartTime = message.StartTime;
             EndTime = message.EndTime;
             BackgroundColor = message.BackgroundColor;
