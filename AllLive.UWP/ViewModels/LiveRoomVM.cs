@@ -271,7 +271,16 @@ namespace AllLive.UWP.ViewModels
                 currentLine = null;
                 DoPropertyChanged("CurrentLine");
 
+                var loadWatch = System.Diagnostics.Stopwatch.StartNew();
+                // 斗鱼取画质只需要房间号，与房间详情并行请求，省一轮串行往返；
+                // 其它平台取画质依赖详情数据，保持串行。
+                Task<List<LivePlayQuality>> qualityTask = null;
+                if (Site.Name == "斗鱼直播")
+                {
+                    qualityTask = Site.GetPlayQuality(new LiveRoomDetail() { RoomID = roomId.ToString() });
+                }
                 var result = await Site.GetRoomDetail(roomId);
+                LogHelper.Log($"[切房耗时] 房间详情 {loadWatch.ElapsedMilliseconds}ms", LogType.INFO);
                 if (seq != _loadSeq) return;
                 detail = result;
                 RoomID = result.RoomID;
@@ -321,7 +330,10 @@ namespace AllLive.UWP.ViewModels
 
                 if (detail.Status)
                 {
-                    var playQualities = await Site.GetPlayQuality(result);
+                    var playQualities = qualityTask != null
+                        ? await qualityTask
+                        : await Site.GetPlayQuality(result);
+                    LogHelper.Log($"[切房耗时] 详情+画质 {loadWatch.ElapsedMilliseconds}ms", LogType.INFO);
                     if (seq != _loadSeq) return;
                     if (Site.Name == "虎牙直播")
                     {
@@ -514,7 +526,9 @@ namespace AllLive.UWP.ViewModels
                     if (idx >= 0) preferIndex = idx;
                 }
 
+                var urlWatch = System.Diagnostics.Stopwatch.StartNew();
                 var data = await site.GetPlayUrls(roomDetail, quality);
+                LogHelper.Log($"[切房耗时] 播放地址 {urlWatch.ElapsedMilliseconds}ms 线路数={(data == null ? 0 : data.Count)}", LogType.INFO);
                 // 切房后旧房间的播放地址直接丢弃，不覆盖新房间
                 if (seq != _loadSeq || detail != roomDetail)
                 {
@@ -683,6 +697,18 @@ namespace AllLive.UWP.ViewModels
         /// 在后台完成后把新房间的弹幕对象置空（此前切房转圈/串房的主因之一）。
         /// 弹幕 Stop 最多等 3 秒，超时放弃等待、不阻塞切房。
         /// </summary>
+        private async Task StopDanmakuInBackground(ILiveDanmaku danmaku)
+        {
+            try
+            {
+                await Task.WhenAny(danmaku.Stop(), Task.Delay(5000));
+            }
+            catch (Exception ex)
+            {
+                LogHelper.Log("[LiveRoomVM.StopAsync] 停止弹幕失败", LogType.ERROR, ex);
+            }
+        }
+
         public async Task StopAsync()
         {
             _loadSeq++;
@@ -701,14 +727,9 @@ namespace AllLive.UWP.ViewModels
             {
                 danmaku.NewMessage -= LiveDanmaku_NewMessage;
                 danmaku.OnClose -= LiveDanmaku_OnClose;
-                try
-                {
-                    await Task.WhenAny(danmaku.Stop(), Task.Delay(3000));
-                }
-                catch (Exception ex)
-                {
-                    LogHelper.Log("[LiveRoomVM.StopAsync] 停止弹幕失败", LogType.ERROR, ex);
-                }
+                // 引用已摘掉、旧弹幕消息会被 sender 校验丢弃，停止动作放后台即可，
+                // 不再让切房等待 ws.Close（此前最多等 3 秒，是切房慢的来源之一）。
+                _ = StopDanmakuInBackground(danmaku);
             }
         }
     }

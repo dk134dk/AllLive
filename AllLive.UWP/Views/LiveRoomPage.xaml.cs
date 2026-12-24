@@ -629,6 +629,9 @@ namespace AllLive.UWP.Views
                 config.FFmpegOptions.Add("reconnect_delay_max", "5");
                 config.FFmpegOptions.Add("rw_timeout", "15000000"); // 15s, 微秒
                 config.FFmpegOptions.Add("timeout", "15000000");
+                // 减小首帧探测量，切房开播更快；若出现无声/花屏可去掉这两行
+                config.FFmpegOptions.Add("probesize", "1000000");
+                config.FFmpegOptions.Add("analyzeduration", "1000000");
                 var decoder = SettingHelper.GetValue<int>(SettingHelper.VIDEO_DECODER, Utils.IsXbox ? 1 : 0);
                 switch (decoder)
                 {
@@ -654,9 +657,11 @@ namespace AllLive.UWP.Views
                     config.FFmpegOptions.Add("headers", "Origin: https://www.huya.com\r\nReferer: https://www.huya.com/\r\n");
                 }
                 FFmpegInteropX.FFmpegMediaSource created;
+                var playerWatch = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
                     created = await FFmpegMediaSource.CreateFromUriAsync(url, config);
+                    LogHelper.Log($"[切房耗时] 播放器打开 {playerWatch.ElapsedMilliseconds}ms", LogType.INFO);
                 }
                 catch (Exception ex)
                 {

@@ -18,6 +18,13 @@ namespace AllLive.Core
 {
     public class Douyu : ILiveSite
     {
+        // GetPlayQuality 已请求过一次取流接口，其响应里就带一条可播地址；
+        // 缓存下来供紧接着的 GetPlayUrls 复用，避免切房时重复请求。
+        private JObject _cachedPlayData;
+        private string _cachedPlayRid;
+        private int _cachedPlayRate;
+        private DateTime _cachedPlayAt;
+
         public string Name => "斗鱼直播";
         public ILiveDanmaku GetDanmaku() => new DouyuDanmaku();
         public async Task<List<LiveCategory>> GetCategores()
@@ -186,6 +193,9 @@ namespace AllLive.Core
             await DouyuSignHelper.EnsureFreshCookieAsync();
             List<LivePlayQuality> qualities = new List<LivePlayQuality>();
             var playData = await RequestPlayData(roomDetail.RoomID, rate: -1);
+            _cachedPlayData = playData;
+            _cachedPlayRid = roomDetail.RoomID;
+            _cachedPlayAt = DateTime.Now;
             var cdns = ParseCdnCodes(playData);
             // scdn 线路稳定性较差，移到列表末尾
             var normalCdns = cdns.Where(c => !c.StartsWith("scdn")).ToList();
@@ -193,6 +203,9 @@ namespace AllLive.Core
             cdns = normalCdns;
 
             var multirates = playData["multirates"] as JArray;
+            _cachedPlayRate = multirates != null && multirates.Count > 0
+                ? multirates[0]["rate"]?.ToObject<int>() ?? -1
+                : -1;
             if (multirates != null)
             {
                 foreach (var item in multirates)
@@ -208,11 +221,52 @@ namespace AllLive.Core
         }
         public async Task<List<string>> GetPlayUrls(LiveRoomDetail roomDetail, LivePlayQuality qn)
         {
-            await DouyuSignHelper.EnsureFreshCookieAsync();
             var data = (KeyValuePair<int, List<string>>)qn.Data;
             List<string> urls = new List<string>();
-            var tasks = data.Value.Select(item => GetUrl(roomDetail.RoomID, data.Key, item)).ToArray();
-            var results = await Task.WhenAll(tasks);
+
+            // 复用 GetPlayQuality 刚拿到的取流响应中的首线路（60 秒内、同房间、同画质），
+            // 切房默认画质可直接开播，不必等所有 CDN 线路逐个请求完。
+            string cachedUrl = "";
+            if (_cachedPlayData != null
+                && _cachedPlayRid == roomDetail.RoomID
+                && (DateTime.Now - _cachedPlayAt).TotalSeconds < 60
+                && (data.Key == _cachedPlayRate || data.Key == -1))
+            {
+                cachedUrl = ParsePlayUrl(_cachedPlayData);
+            }
+            if (!string.IsNullOrEmpty(cachedUrl))
+            {
+                urls.Add(cachedUrl);
+                // 其余线路后台补齐有竞态风险（Lines 已绑定），这里限时等待 1.2 秒：
+                // 拿到多少算多少，慢 CDN 不再拖住开播；断流重试时会重新全量取流。
+                var otherCdns = data.Value.Skip(1).ToList();
+                if (otherCdns.Count > 0)
+                {
+                    var tasks = otherCdns.Select(item => GetUrl(roomDetail.RoomID, data.Key, item)).ToArray();
+                    var all = Task.WhenAll(tasks);
+                    var completed = await Task.WhenAny(all, Task.Delay(1200));
+                    if (completed == all)
+                    {
+                        urls.AddRange(all.Result.Where(u => !string.IsNullOrEmpty(u) && !urls.Contains(u)));
+                    }
+                    else
+                    {
+                        // 已完成的先收下，未完成的放弃（后台任务自行结束）
+                        foreach (var t in tasks)
+                        {
+                            if (t.IsCompleted && !t.IsFaulted && !string.IsNullOrEmpty(t.Result) && !urls.Contains(t.Result))
+                            {
+                                urls.Add(t.Result);
+                            }
+                        }
+                    }
+                }
+                return urls;
+            }
+
+            await DouyuSignHelper.EnsureFreshCookieAsync();
+            var allTasks = data.Value.Select(item => GetUrl(roomDetail.RoomID, data.Key, item)).ToArray();
+            var results = await Task.WhenAll(allTasks);
             urls.AddRange(results.Where(u => !string.IsNullOrEmpty(u)));
             System.Diagnostics.Trace.WriteLine($"[Douyu.GetPlayUrls] fetched {urls.Count} URLs in parallel from {data.Value.Count} CDNs");
             return urls;
