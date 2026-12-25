@@ -361,14 +361,22 @@
                                     BorderThickness="1"
                                     CornerRadius="4">
                                     <StackPanel VerticalAlignment="Center">
-                                        <TextBlock>字体加粗</TextBlock>
+                                        <TextBlock>字体粗细</TextBlock>
                                     </StackPanel>
-                                    <ToggleSwitch
-                                        x:Name="xboxSettingsDMBold"
-                                        MinWidth="72"
+                                    <ComboBox
+                                        x:Name="xboxSettingsDMFontWeight"
+                                        MinWidth="80"
                                         HorizontalAlignment="Right"
                                         VerticalAlignment="Center"
-                                        IsOn="{Binding ElementName=DanmuControl, Path=DanmakuBold, Mode=TwoWay}" />
+                                        HorizontalContentAlignment="Center"
+                                        ToolTipService.ToolTip="字体粗细">
+                                        <ComboBox.Items>
+                                            <ComboBoxItem>正常</ComboBoxItem>
+                                            <ComboBoxItem>小粗</ComboBoxItem>
+                                            <ComboBoxItem>中粗</ComboBoxItem>
+                                            <ComboBoxItem>粗</ComboBoxItem>
+                                        </ComboBox.Items>
+                                    </ComboBox>
                                 </Grid>
                                 <Grid
                                     Margin="0,8,0,0"
@@ -516,15 +524,15 @@
                                                     <Slider
                                                         x:Name="DanmuTopMargin"
                                                         Minimum="0"
-                                                        StepFrequency="4"
+                                                        StepFrequency="1"
                                                         Value="0" />
                                                     <TextBlock Margin="0,4,0,0">
                                                         弹幕显示区域<Run Text="{x:Bind Path=DanmuControl.DanmakuArea, Mode=OneWay, Converter={StaticResource numberToStringConvert}}" /></TextBlock>
                                                     <Slider
                                                         x:Name="DanmuSettingArea"
                                                         Maximum="1"
-                                                        Minimum="0.1"
-                                                        StepFrequency="0.1"
+                                                        Minimum="0.05"
+                                                        StepFrequency="0.01"
                                                         Value="{x:Bind Path=DanmuControl.DanmakuArea, Mode=TwoWay}" />
                                                     <TextBlock Margin="0,4,0,0">
                                                         弹幕缩放<Run Text="{x:Bind Path=DanmuControl.DanmakuSizeZoom, Mode=OneWay, Converter={StaticResource numberToStringConvert}}" /></TextBlock>
@@ -532,7 +540,7 @@
                                                         x:Name="DanmuSettingFontZoom"
                                                         Maximum="2"
                                                         Minimum="0.1"
-                                                        StepFrequency="0.05"
+                                                        StepFrequency="0.01"
                                                         Value="{x:Bind Path=DanmuControl.DanmakuSizeZoom, Mode=TwoWay}" />
                                                     <TextBlock Margin="0,4,0,0">
                                                         弹幕速度<Run Text="{x:Bind Path=DanmuControl.DanmakuDuration, Mode=OneWay, Converter={StaticResource numberToStringConvert}}" /></TextBlock>
@@ -547,8 +555,8 @@
                                                     <Slider
                                                         x:Name="DanmuSettingOpacity"
                                                         Maximum="1"
-                                                        Minimum="0.1"
-                                                        StepFrequency="0.1"
+                                                        Minimum="0.05"
+                                                        StepFrequency="0.01"
                                                         Value="{x:Bind Path=DanmuControl.Opacity, Mode=TwoWay}" />
                                                     <TextBlock Margin="0,4">弹幕样式</TextBlock>
                                                     <ComboBox
@@ -561,14 +569,18 @@
                                                             <ComboBoxItem>描边</ComboBoxItem>
                                                         </ComboBox.Items>
                                                     </ComboBox>
-                                                    <ToggleSwitch
-                                                        x:Name="DanmuSettingBold"
-                                                        Margin="0,8,0,0"
-                                                        IsOn="{x:Bind Path=DanmuControl.DanmakuBold, Mode=TwoWay}">
-                                                        <ToggleSwitch.Header>
-                                                            <TextBlock>字体加粗</TextBlock>
-                                                        </ToggleSwitch.Header>
-                                                    </ToggleSwitch>
+                                                    <TextBlock Margin="0,8,0,4">字体粗细</TextBlock>
+                                                    <ComboBox
+                                                        x:Name="DanmuSettingFontWeight"
+                                                        HorizontalAlignment="Stretch"
+                                                        ToolTipService.ToolTip="字体粗细">
+                                                        <ComboBox.Items>
+                                                            <ComboBoxItem>正常</ComboBoxItem>
+                                                            <ComboBoxItem>小粗</ComboBoxItem>
+                                                            <ComboBoxItem>中粗</ComboBoxItem>
+                                                            <ComboBoxItem>粗</ComboBoxItem>
+                                                        </ComboBox.Items>
+                                                    </ComboBox>
                                                     <ToggleSwitch x:Name="DanmuSettingColourful" Margin="0,8,0,0">
                                                         <ToggleSwitch.Header>
                                                             <TextBlock>彩色弹幕</TextBlock>

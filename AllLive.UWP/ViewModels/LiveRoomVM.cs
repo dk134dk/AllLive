@@ -211,6 +211,28 @@ namespace AllLive.UWP.ViewModels
         public List<SettingsItem<double>> DanmakuOpacityItems { get; } = new List<SettingsItem<double>>()
         {
             new SettingsItem<double>(){ Name="100%",Value=1},
+            new SettingsItem<double>(){ Name="95%",Value=0.95},
+            new SettingsItem<double>(){ Name="90%",Value=0.9},
+            new SettingsItem<double>(){ Name="85%",Value=0.85},
+            new SettingsItem<double>(){ Name="80%",Value=0.8},
+            new SettingsItem<double>(){ Name="75%",Value=0.75},
+            new SettingsItem<double>(){ Name="70%",Value=0.7},
+            new SettingsItem<double>(){ Name="65%",Value=0.65},
+            new SettingsItem<double>(){ Name="60%",Value=0.6},
+            new SettingsItem<double>(){ Name="55%",Value=0.55},
+            new SettingsItem<double>(){ Name="50%",Value=0.5},
+            new SettingsItem<double>(){ Name="45%",Value=0.45},
+            new SettingsItem<double>(){ Name="40%",Value=0.4},
+            new SettingsItem<double>(){ Name="35%",Value=0.35},
+            new SettingsItem<double>(){ Name="30%",Value=0.3},
+            new SettingsItem<double>(){ Name="25%",Value=0.25},
+            new SettingsItem<double>(){ Name="20%",Value=0.2},
+            new SettingsItem<double>(){ Name="15%",Value=0.15},
+            new SettingsItem<double>(){ Name="10%",Value=0.1},
+        };
+        public List<SettingsItem<double>> DanmakuDiaplayAreaItems { get; } = new List<SettingsItem<double>>()
+        {
+            new SettingsItem<double>(){ Name="100%",Value=1},
             new SettingsItem<double>(){ Name="90%",Value=0.9},
             new SettingsItem<double>(){ Name="80%",Value=0.8},
             new SettingsItem<double>(){ Name="70%",Value=0.7},
@@ -220,13 +242,6 @@ namespace AllLive.UWP.ViewModels
             new SettingsItem<double>(){ Name="30%",Value=0.3},
             new SettingsItem<double>(){ Name="20%",Value=0.2},
             new SettingsItem<double>(){ Name="10%",Value=0.1},
-        };
-        public List<SettingsItem<double>> DanmakuDiaplayAreaItems { get; } = new List<SettingsItem<double>>()
-        {
-            new SettingsItem<double>(){ Name="100%",Value=1},
-            new SettingsItem<double>(){ Name="75%",Value=0.75},
-            new SettingsItem<double>(){ Name="50%",Value=0.5},
-            new SettingsItem<double>(){ Name="25%",Value=0.25},
         };
         public List<SettingsItem<int>> DanmakuSpeedItems { get; } = new List<SettingsItem<int>>()
         {

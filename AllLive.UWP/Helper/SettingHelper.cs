@@ -104,13 +104,6 @@ namespace AllLive.UWP.Helper
         /// 平台顺序（SiteType 枚举值逗号分隔，如 "1,0,3,2"），推荐/分类页共用
         /// </summary>
         public const string SITE_ORDER = "SiteOrder";
-        /// <summary>
-        /// 导航栏顺序（页面 Tag 逗号分隔，如 "FavoritePage,RecomendPage,..."），
-        /// 左边栏/上边栏共用；设置入口固定在底部不参与排序。
-        /// </summary>
-        public const string NAV_ORDER = "NavOrder";
-        /// <summary>上次搜索选中的平台（SiteType 枚举值，-1 表示未选过，用平台顺序第一位）。</summary>
-        public const string LAST_SEARCH_SITE = "LastSearchSite";
 
         /// <summary>
         /// 忽略哔哩哔哩登录提醒
@@ -170,9 +163,13 @@ namespace AllLive.UWP.Helper
             /// </summary>
             public const string SPEED = "LiveDanmuSpeed";
             /// <summary>
-            /// 弹幕加粗 bool
+            /// 弹幕加粗 bool（旧版，迁移到 FONT_WEIGHT 后不再使用）
             /// </summary>
             public const string BOLD = "LiveDanmuBold";
+            /// <summary>
+            /// 弹幕字重 int 0正常 1小粗 2中粗 3粗
+            /// </summary>
+            public const string FONT_WEIGHT = "LiveDanmuFontWeight";
             /// <summary>
             /// 彩色弹幕 bool
             /// </summary>

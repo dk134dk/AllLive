@@ -257,7 +257,7 @@ namespace AllLive.UWP.Views
             xboxSettingsDMSpeed.ClearValue(ComboBox.SelectedValueProperty);
             xboxSettingsDMStyle.ClearValue(ComboBox.SelectedValueProperty);
             xboxSettingsDMColorful.ClearValue(ToggleSwitch.IsOnProperty);
-            xboxSettingsDMBold.ClearValue(ToggleSwitch.IsOnProperty);
+            xboxSettingsDMFontWeight.ClearValue(ComboBox.SelectedIndexProperty);
         }
 
         #region 播放器事件
@@ -1131,11 +1131,22 @@ namespace AllLive.UWP.Views
             {
                 SettingHelper.SetValue<double>(SettingHelper.LiveDanmaku.OPACITY, DanmuSettingOpacity.Value);
             });
-            //弹幕加粗
-            DanmuControl.DanmakuBold = SettingHelper.GetValue<bool>(SettingHelper.LiveDanmaku.BOLD, false);
-            DanmuSettingBold.Toggled += new RoutedEventHandler((e, args) =>
+            //弹幕字重：正常/小粗/中粗/粗（旧版加粗 bool 迁移为中粗）
+            var fontWeight = SettingHelper.GetValue<int>(SettingHelper.LiveDanmaku.FONT_WEIGHT, -1);
+            if (fontWeight < 0 || fontWeight > 3)
             {
-                SettingHelper.SetValue<bool>(SettingHelper.LiveDanmaku.BOLD, DanmuSettingBold.IsOn);
+                fontWeight = SettingHelper.GetValue<bool>(SettingHelper.LiveDanmaku.BOLD, false) ? 2 : 0;
+            }
+            ApplyDanmakuFontWeight(fontWeight);
+            DanmuSettingFontWeight.SelectedIndex = fontWeight;
+            xboxSettingsDMFontWeight.SelectedIndex = fontWeight;
+            DanmuSettingFontWeight.SelectionChanged += new SelectionChangedEventHandler((e, args) =>
+            {
+                if (DanmuSettingFontWeight.SelectedIndex >= 0)
+                {
+                    ApplyDanmakuFontWeight(DanmuSettingFontWeight.SelectedIndex);
+                    xboxSettingsDMFontWeight.SelectedIndex = DanmuSettingFontWeight.SelectedIndex;
+                }
             });
             //弹幕样式
             var danmuStyle = SettingHelper.GetValue<int>(SettingHelper.LiveDanmaku.BORDER_STYLE, 2);
@@ -1238,11 +1249,14 @@ namespace AllLive.UWP.Views
             });
 
 
-            //弹幕加粗
-            //DanmuControl.DanmakuBold = SettingHelper.GetValue<bool>(SettingHelper.LiveDanmaku.BOLD, false);
-            xboxSettingsDMBold.Toggled += new RoutedEventHandler((e, args) =>
+            //弹幕字重（与标准面板同步）
+            xboxSettingsDMFontWeight.SelectionChanged += new SelectionChangedEventHandler((e, args) =>
             {
-                SettingHelper.SetValue<bool>(SettingHelper.LiveDanmaku.BOLD, xboxSettingsDMBold.IsOn);
+                if (xboxSettingsDMFontWeight.SelectedIndex >= 0)
+                {
+                    ApplyDanmakuFontWeight(xboxSettingsDMFontWeight.SelectedIndex);
+                    DanmuSettingFontWeight.SelectedIndex = xboxSettingsDMFontWeight.SelectedIndex;
+                }
             });
 
             //弹幕样式
@@ -1309,8 +1323,37 @@ namespace AllLive.UWP.Views
         int showControlsFlag = 0;
         bool pointer_in_player = false;
 
+        // 弹幕字重四档：靠微软雅黑 UI 的不同字重字体实现，
+        // 粗档再叠加控件自身的加粗开关。字体缺失时系统自动回退。
+        private void ApplyDanmakuFontWeight(int level)
+        {
+            string[] families =
+            {
+                "Microsoft YaHei UI",
+                "Microsoft YaHei UI Semibold",
+                "Microsoft YaHei UI Bold",
+                "Microsoft YaHei UI Bold",
+            };
+            if (level < 0 || level >= families.Length)
+            {
+                level = 0;
+            }
+            DanmuControl.DanmakuFontFamily = families[level];
+            DanmuControl.DanmakuBold = level == 3;
+            SettingHelper.SetValue<int>(SettingHelper.LiveDanmaku.FONT_WEIGHT, level);
+        }
+
         private void Grid_Tapped(object sender, TappedRoutedEventArgs e)
         {
+            // 右边栏开着时，点视频区域先收起右边栏，不切换底栏显隐
+            if (!_rightPanelHidden && GridRight.Visibility == Visibility.Visible
+                && ColumnRight.Width.Value > 0)
+            {
+                _rightPanelHidden = true;
+                BottomBtnToggleRight.Label = "显示侧栏";
+                ApplyRightPanelWidth();
+                return;
+            }
             ShowControl(control.Visibility == Visibility.Collapsed);
 
         }
