@@ -236,31 +236,11 @@ namespace AllLive.Core
             }
             if (!string.IsNullOrEmpty(cachedUrl))
             {
+                // 只用复用的首线路立即开播，不再为其余 CDN 发起请求：
+                // 被放弃的取流任务会在后台继续占用 WebView 签名串行队列，
+                // 长时间观看多次重试后，下一次切房的签名会被它们堵住。
+                // 断流重试时缓存已过期，会走下面全量取流补齐线路。
                 urls.Add(cachedUrl);
-                // 其余线路后台补齐有竞态风险（Lines 已绑定），这里限时等待 1.2 秒：
-                // 拿到多少算多少，慢 CDN 不再拖住开播；断流重试时会重新全量取流。
-                var otherCdns = data.Value.Skip(1).ToList();
-                if (otherCdns.Count > 0)
-                {
-                    var tasks = otherCdns.Select(item => GetUrl(roomDetail.RoomID, data.Key, item)).ToArray();
-                    var all = Task.WhenAll(tasks);
-                    var completed = await Task.WhenAny(all, Task.Delay(1200));
-                    if (completed == all)
-                    {
-                        urls.AddRange(all.Result.Where(u => !string.IsNullOrEmpty(u) && !urls.Contains(u)));
-                    }
-                    else
-                    {
-                        // 已完成的先收下，未完成的放弃（后台任务自行结束）
-                        foreach (var t in tasks)
-                        {
-                            if (t.IsCompleted && !t.IsFaulted && !string.IsNullOrEmpty(t.Result) && !urls.Contains(t.Result))
-                            {
-                                urls.Add(t.Result);
-                            }
-                        }
-                    }
-                }
                 return urls;
             }
 

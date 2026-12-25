@@ -32,6 +32,12 @@ namespace AllLive.UWP.ViewModels
 
         // 弹幕消息队列和批量处理
         private readonly ConcurrentQueue<LiveMessage> _messageQueue = new ConcurrentQueue<LiveMessage>();
+        // 弹幕入队上限与 UI 投递合并：热门房间弹幕速率远超 100 条/秒处理上限时，
+        // 无界队列 + 每 100ms 一次 Dispatcher 投递会在长时间观看后积压海量待处理
+        // UI 工作，切房点击与加载续体被堵在后面，表现为一直转圈没反应。
+        private const int MESSAGE_QUEUE_MAX = 500;
+        private int _messageDispatchPending = 0;
+        private long _pendingOnline = -1;
         private Timer _messageProcessTimer;
         private const int MESSAGE_BATCH_INTERVAL = 100; // 100ms 处理一批
         private const int MESSAGE_BATCH_SIZE = 10; // 每批最多处理10条
@@ -279,7 +285,14 @@ namespace AllLive.UWP.ViewModels
                 {
                     qualityTask = Site.GetPlayQuality(new LiveRoomDetail() { RoomID = roomId.ToString() });
                 }
-                var result = await Site.GetRoomDetail(roomId);
+                var detailTask = Site.GetRoomDetail(roomId);
+                var detailCompleted = await Task.WhenAny(detailTask, Task.Delay(15000));
+                if (detailCompleted != detailTask)
+                {
+                    ObserveAbandoned(qualityTask);
+                    throw new TimeoutException("房间详情加载超时（15s）");
+                }
+                var result = await detailTask;
                 LogHelper.Log($"[切房耗时] 房间详情 {loadWatch.ElapsedMilliseconds}ms", LogType.INFO);
                 if (seq != _loadSeq) return;
                 detail = result;
@@ -330,9 +343,13 @@ namespace AllLive.UWP.ViewModels
 
                 if (detail.Status)
                 {
-                    var playQualities = qualityTask != null
-                        ? await qualityTask
-                        : await Site.GetPlayQuality(result);
+                    var qualityAwait = qualityTask ?? Site.GetPlayQuality(result);
+                    var qualityCompleted = await Task.WhenAny(qualityAwait, Task.Delay(20000));
+                    if (qualityCompleted != qualityAwait)
+                    {
+                        throw new TimeoutException("取画质超时（20s）");
+                    }
+                    var playQualities = await qualityAwait;
                     LogHelper.Log($"[切房耗时] 详情+画质 {loadWatch.ElapsedMilliseconds}ms", LogType.INFO);
                     if (seq != _loadSeq) return;
                     if (Site.Name == "虎牙直播")
@@ -352,6 +369,7 @@ namespace AllLive.UWP.ViewModels
                 }
                 else
                 {
+                    ObserveAbandoned(qualityTask);
                     LoadFailed?.Invoke(this, result.IsRecord ? "该房间正在轮播/回放，暂无法播放" : "该房间未开播");
                 }
                 DatabaseHelper.AddHistory(new Models.HistoryItem()
@@ -378,6 +396,15 @@ namespace AllLive.UWP.ViewModels
                     Loading = false;
                 }
             }
+        }
+
+        // 超时/未开播时被放弃的并行任务：观察其异常，避免未观察异常干扰，
+        // 任务本身在后台自行结束（签名等待已有 15 秒上限，不会无限堵队列）。
+        private static void ObserveAbandoned(Task task)
+        {
+            if (task == null) return;
+            _ = task.ContinueWith(t => { var ignored = t.Exception; },
+                System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
         }
 
         private async Task StartDanmakuAsync(ILiveDanmaku danmaku, object danmakuData, int seq)
@@ -527,7 +554,13 @@ namespace AllLive.UWP.ViewModels
                 }
 
                 var urlWatch = System.Diagnostics.Stopwatch.StartNew();
-                var data = await site.GetPlayUrls(roomDetail, quality);
+                var urlTask = site.GetPlayUrls(roomDetail, quality);
+                var urlCompleted = await Task.WhenAny(urlTask, Task.Delay(20000));
+                if (urlCompleted != urlTask)
+                {
+                    throw new TimeoutException("取播放地址超时（20s）");
+                }
+                var data = await urlTask;
                 LogHelper.Log($"[切房耗时] 播放地址 {urlWatch.ElapsedMilliseconds}ms 线路数={(data == null ? 0 : data.Count)}", LogType.INFO);
                 // 切房后旧房间的播放地址直接丢弃，不覆盖新房间
                 if (seq != _loadSeq || detail != roomDetail)
@@ -617,33 +650,66 @@ namespace AllLive.UWP.ViewModels
         private void ProcessMessageQueue(object sender, ElapsedEventArgs e)
         {
             if (_messageQueue.IsEmpty) return;
+            // UI 还没处理完上一批时不再投递，避免 Dispatcher 队列无限积压；
+            // 积压弹幕直接丢弃旧的，只保留最近 MESSAGE_QUEUE_MAX 条。
+            if (System.Threading.Interlocked.CompareExchange(ref _messageDispatchPending, 1, 0) != 0)
+            {
+                LiveMessage dropped;
+                while (_messageQueue.Count > MESSAGE_QUEUE_MAX && _messageQueue.TryDequeue(out dropped)) { }
+                return;
+            }
 
             var messagesToProcess = new List<LiveMessage>();
-            for (int i = 0; i < MESSAGE_BATCH_SIZE && _messageQueue.TryDequeue(out var msg); i++)
+            LiveMessage msg;
+            while (_messageQueue.Count > MESSAGE_QUEUE_MAX && _messageQueue.TryDequeue(out msg)) { }
+            for (int i = 0; i < MESSAGE_BATCH_SIZE && _messageQueue.TryDequeue(out msg); i++)
             {
                 messagesToProcess.Add(msg);
             }
 
-            if (messagesToProcess.Count == 0) return;
-
-            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+            if (messagesToProcess.Count == 0)
             {
-                foreach (var msg in messagesToProcess)
+                System.Threading.Interlocked.Exchange(ref _messageDispatchPending, 0);
+                return;
+            }
+
+            try
+            {
+                var dispatch = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
                 {
-                    // 清理旧消息
-                    while (Messages.Count >= MessageCleanCount)
+                try
+                {
+                    foreach (var m in messagesToProcess)
                     {
-                        Messages.RemoveAt(0);
+                        while (Messages.Count >= MessageCleanCount)
+                        {
+                            Messages.RemoveAt(0);
+                        }
+                        if (!Utils.IsXbox)
+                        {
+                            Messages.Add(m);
+                        }
+                        AddDanmaku?.Invoke(this, m);
                     }
-
-                    if (!Utils.IsXbox)
-                    {
-                        Messages.Add(msg);
-                    }
-
-                    AddDanmaku?.Invoke(this, msg);
                 }
-            });
+                finally
+                {
+                    System.Threading.Interlocked.Exchange(ref _messageDispatchPending, 0);
+                }
+                });
+                // 投递本身失败时也要复位标记，否则弹幕处理会永久停摆
+                _ = dispatch.AsTask().ContinueWith(t =>
+                {
+                    if (t.IsFaulted || t.IsCanceled)
+                    {
+                        System.Threading.Interlocked.Exchange(ref _messageDispatchPending, 0);
+                    }
+                });
+            }
+            catch
+            {
+                System.Threading.Interlocked.Exchange(ref _messageDispatchPending, 0);
+            }
         }
 
         private void LiveDanmaku_NewMessage(object sender, LiveMessage e)
@@ -656,10 +722,26 @@ namespace AllLive.UWP.ViewModels
             // Online 和 SuperChat 立即处理
             if (e.Type == LiveMessageType.Online)
             {
-                _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                // 人气值只保留最新一次投递，避免长时间观看后 Dispatcher 积压
+                var online = Convert.ToInt64(e.Data);
+                if (System.Threading.Interlocked.Exchange(ref _pendingOnline, online) == -1)
                 {
-                    Online = Convert.ToInt64(e.Data);
-                });
+                    var onlineDispatch = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                    {
+                        var latest = System.Threading.Interlocked.Exchange(ref _pendingOnline, -1);
+                        if (latest >= 0)
+                        {
+                            Online = latest;
+                        }
+                    });
+                    _ = onlineDispatch.AsTask().ContinueWith(t =>
+                    {
+                        if (t.IsFaulted || t.IsCanceled)
+                        {
+                            System.Threading.Interlocked.Exchange(ref _pendingOnline, -1);
+                        }
+                    });
+                }
                 return;
             }
 
@@ -680,8 +762,11 @@ namespace AllLive.UWP.ViewModels
                     if (settingVM.ShieldWords.FirstOrDefault(x => e.Message.Contains(x)) != null) return;
                 }
 
-                // 普通弹幕加入队列批量处理
-                _messageQueue.Enqueue(e);
+                // 普通弹幕加入队列批量处理；队列满时丢弃新弹幕，保 UI 不被堵死
+                if (_messageQueue.Count < MESSAGE_QUEUE_MAX)
+                {
+                    _messageQueue.Enqueue(e);
+                }
                 return;
             }
         }

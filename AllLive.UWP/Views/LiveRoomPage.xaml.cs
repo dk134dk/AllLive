@@ -617,8 +617,11 @@ namespace AllLive.UWP.Views
                 }
                 if (interopMSS != null)
                 {
-                    interopMSS.Dispose();
+                    // FFmpeg 源释放可能阻塞，长时间播放后尤其明显；放后台释放，
+                    // 不堵 UI 线程（此前切房点击后转圈没反应的可能来源）。
+                    var oldSource = interopMSS;
                     interopMSS = null;
+                    _ = Task.Run(() => { try { oldSource.Dispose(); } catch { } });
                 }
 
                 var config = new MediaSourceConfig();
@@ -660,7 +663,25 @@ namespace AllLive.UWP.Views
                 var playerWatch = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
-                    created = await FFmpegMediaSource.CreateFromUriAsync(url, config);
+                    var createTask = FFmpegMediaSource.CreateFromUriAsync(url, config).AsTask();
+                    var createCompleted = await Task.WhenAny(createTask, Task.Delay(20000));
+                    if (createCompleted != createTask)
+                    {
+                        // 打开超时：迟到的源后台释放，走失败重试而不是永久转圈
+                        _ = createTask.ContinueWith(t =>
+                        {
+                            try
+                            {
+                                if (!t.IsFaulted && !t.IsCanceled && t.Result != null)
+                                {
+                                    t.Result.Dispose();
+                                }
+                            }
+                            catch { }
+                        });
+                        throw new TimeoutException("播放器打开超时（20s）");
+                    }
+                    created = await createTask;
                     LogHelper.Log($"[切房耗时] 播放器打开 {playerWatch.ElapsedMilliseconds}ms", LogType.INFO);
                 }
                 catch (Exception ex)
@@ -1529,7 +1550,7 @@ namespace AllLive.UWP.Views
         // 单条失败只标“状态未知”，不影响整表；结果回 UI 线程赋值并按在播优先排序。
         private async void RefreshFollowList()
         {
-            if (_followLoading)
+            if (_followLoading || _switchingRoom || liveRoomVM.Loading)
             {
                 return;
             }
@@ -1655,8 +1676,9 @@ namespace AllLive.UWP.Views
                 }
                 if (interopMSS != null)
                 {
-                    interopMSS.Dispose();
+                    var oldSource = interopMSS;
                     interopMSS = null;
+                    _ = Task.Run(() => { try { oldSource.Dispose(); } catch { } });
                 }
                 _bufferingStartedAt = null;
                 _playRetryCount = 0;
@@ -1870,8 +1892,9 @@ namespace AllLive.UWP.Views
                 }
                 if (interopMSS != null)
                 {
-                    interopMSS.Dispose();
+                    var oldSource = interopMSS;
                     interopMSS = null;
+                    _ = Task.Run(() => { try { oldSource.Dispose(); } catch { } });
                 }
 
                 await liveRoomVM.StopAsync();

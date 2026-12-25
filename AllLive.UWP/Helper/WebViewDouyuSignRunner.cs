@@ -73,7 +73,12 @@ function __md5hex(s){
 
         private async Task<string> ExecuteInternalAsync(string html, string rid, bool retryOnFailure)
         {
-            await _execSync.WaitAsync().ConfigureAwait(false);
+            // 等签名队列最多 15 秒：此前无超时，队列被已放弃的取流任务占满时
+            // 切房取流会无限等待，表现为一直转圈。
+            if (!await _execSync.WaitAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false))
+            {
+                return "ERROR:签名队列等待超时";
+            }
             var releasedForRetry = false;
             try
             {
