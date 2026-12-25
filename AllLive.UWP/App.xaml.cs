@@ -96,7 +96,9 @@ namespace AllLive.UWP
         {
             // Initialize database
             TraceRedirector.EnsureInitialized();
-            await DatabaseHelper.InitializeDatabase();
+            // 数据库初始化放后台并行，不再阻塞窗口创建与激活；
+            // 真正用数据库的方法会等初始化完成（见 DatabaseHelper.EnsureInitialized）。
+            _ = DatabaseHelper.InitializeDatabase();
             // Initialize DPI
             NSDanmaku.Controls.Danmaku.InitDanmakuDpi();
             if (Utils.IsXbox)

@@ -30,6 +30,8 @@ namespace AllLive.UWP.Views
         {
             historyVM = new HistoryVM();
             this.InitializeComponent();
+            // 与关注页一致启用页面缓存，切回历史页不再重建整棵视觉树
+            this.NavigationCacheMode = NavigationCacheMode.Enabled;
         }
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {

@@ -35,10 +35,16 @@ namespace AllLive.UWP.ViewModels
             this.site = site;
              Items = new ObservableCollection<Core.Models.LiveRoomItem>();
         }
-        public ObservableCollection<AllLive.Core.Models.LiveRoomItem> Items { get; set; }
+        private ObservableCollection<AllLive.Core.Models.LiveRoomItem> _items;
+        public ObservableCollection<AllLive.Core.Models.LiveRoomItem> Items
+        {
+            get { return _items; }
+            set { _items = value; DoPropertyChanged("Items"); }
+        }
         private string _keyword="";
         public async void LoadData(string keyword)
         {
+            if (Loading) return;
             try
             {
                 _keyword = keyword;
@@ -46,10 +52,7 @@ namespace AllLive.UWP.ViewModels
                 CanLoadMore = false;
                 IsEmpty = false;
                 var result = await site.LiveSite.Search(keyword, Page);
-                foreach (var item in result.Rooms)
-                {
-                    Items.Add(item);
-                }
+                Items = new ObservableCollection<Core.Models.LiveRoomItem>(Items.Concat(result.Rooms));
                 IsEmpty = Items.Count == 0;
                 CanLoadMore = result.HasMore;
                 Page++;
@@ -66,6 +69,7 @@ namespace AllLive.UWP.ViewModels
 
         public override void Refresh()
         {
+            if (Loading) return;
             base.Refresh();
             Items.Clear();
             LoadData(_keyword);

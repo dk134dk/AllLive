@@ -83,12 +83,21 @@ namespace AllLive.UWP
             }
         }
 
+        private static bool _loginInfoInitialized = false;
+
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
-            _ = BiliAccount.Instance.InitLoginInfo();
-            DouyinAccount.Instance.InitLoginInfo();
-            DouyuAccount.Instance.InitLoginInfo();
+            // 账号初始化只做一次：此前每次返回主页都重复拉 B 站用户信息、
+            // 重走斗鱼凭据加载，切页面时白白增加网络与 UI 开销。
+            // 登录状态变化由各账号的 SetCookie/扫码流程自行更新，不依赖这里重复初始化。
+            if (!_loginInfoInitialized)
+            {
+                _loginInfoInitialized = true;
+                _ = BiliAccount.Instance.InitLoginInfo();
+                DouyinAccount.Instance.InitLoginInfo();
+                DouyuAccount.Instance.InitLoginInfo();
+            }
             // 自编译侧载版不走应用商店，禁用更新检测（CheckUpdate 代码保留，
             // 如需恢复取消下一行注释即可）
             // _ = CheckUpdate();

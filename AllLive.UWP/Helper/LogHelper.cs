@@ -45,6 +45,11 @@ namespace AllLive.UWP.Helper
 
         public static void Log(string message, LogType type, Exception ex = null)
         {
+#if !DEBUG
+            // Release 不落盘 DEBUG 日志：先判级别直接返回，
+            // 省掉每条日志两遍正则脱敏（切页面/弹幕高频日志时尤其明显）。
+            if (type == LogType.DEBUG) return;
+#endif
             message = Sanitize(message);
             if (ex != null && !string.IsNullOrEmpty(ex.Message))
             {

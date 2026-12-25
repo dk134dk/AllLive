@@ -75,6 +75,7 @@ namespace AllLive.UWP.ViewModels
 
         public async void LoadLiveStatus()
         {
+            if (LoaddingLiveStatus) return;
             try
             {
                 LoaddingLiveStatus = true;
@@ -112,8 +113,13 @@ namespace AllLive.UWP.ViewModels
             }
         }
 
+        private static readonly SemaphoreSlim _statusSemaphore = new SemaphoreSlim(10);
+
         private async Task<Tuple<HistoryItem, AllLive.Core.Models.LiveStatusType>> LoadLiveStatusAsync(HistoryItem item)
         {
+            // 状态查询限流 10 并发：此前关注/历史有多少条就同时发多少请求，
+            // 打开页面瞬间网络与 CPU 尖峰，切页面明显卡顿。
+            await _statusSemaphore.WaitAsync();
             try
             {
                 var site = MainVM.Sites.FirstOrDefault(x => x.Name == item.SiteName);
@@ -126,6 +132,10 @@ namespace AllLive.UWP.ViewModels
             catch (Exception ex)
             {
                 LogHelper.Log($"[HistoryVM.LoadLiveStatusAsync] {item.SiteName}-{item.RoomID} 失败", LogType.ERROR, ex);
+            }
+            finally
+            {
+                _statusSemaphore.Release();
             }
             return Tuple.Create(item, AllLive.Core.Models.LiveStatusType.Offline);
         }

@@ -16,7 +16,12 @@ namespace AllLive.UWP.ViewModels
             Items = new ObservableCollection<Core.Models.LiveRoomItem>();
         }
 
-        public ObservableCollection<AllLive.Core.Models.LiveRoomItem> Items { get; set; }
+        private ObservableCollection<AllLive.Core.Models.LiveRoomItem> _items;
+        public ObservableCollection<AllLive.Core.Models.LiveRoomItem> Items
+        {
+            get { return _items; }
+            set { _items = value; DoPropertyChanged("Items"); }
+        }
 
         
         private ILiveSite _site;
@@ -34,6 +39,7 @@ namespace AllLive.UWP.ViewModels
 
         public async void LoadData(ILiveSite site, LiveSubCategory category)
         {
+            if (Loading) return;
             try
             {
                 Site = site;
@@ -42,10 +48,7 @@ namespace AllLive.UWP.ViewModels
                 CanLoadMore = false;
                 IsEmpty = false;
                 var result = await site.GetCategoryRooms(category, Page);
-                foreach (var item in result.Rooms)
-                {
-                    Items.Add(item);
-                }
+                Items = new ObservableCollection<Core.Models.LiveRoomItem>(Items.Concat(result.Rooms));
                 IsEmpty = Items.Count == 0;
                 CanLoadMore = result.HasMore;
                 Page++;
@@ -62,6 +65,7 @@ namespace AllLive.UWP.ViewModels
 
         public override void Refresh()
         {
+            if (Loading) return;
             base.Refresh();
             Items.Clear();
             LoadData(_site, _category);

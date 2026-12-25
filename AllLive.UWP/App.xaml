@@ -60,6 +60,7 @@
                     <Border CornerRadius="4 4 0 0">
                         <Grid>
                             <toolkit:ImageEx
+                                DecodePixelWidth="520"
                                 IsCacheEnabled="True"
                                 PlaceholderSource="ms-appx:///Assets/Placeholder/Placeholder.png"
                                 PlaceholderStretch="Uniform"

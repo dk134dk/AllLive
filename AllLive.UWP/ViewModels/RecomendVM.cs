@@ -38,19 +38,23 @@ namespace AllLive.UWP.ViewModels
             this.site = site;
             Items = new ObservableCollection<Core.Models.LiveRoomItem>();
         }
-        public ObservableCollection<AllLive.Core.Models.LiveRoomItem> Items { get; set; }
+        private ObservableCollection<AllLive.Core.Models.LiveRoomItem> _items;
+        public ObservableCollection<AllLive.Core.Models.LiveRoomItem> Items
+        {
+            get { return _items; }
+            set { _items = value; DoPropertyChanged("Items"); }
+        }
         public async void LoadData()
         {
+            if (Loading) return;
             try
             {
                 Loading = true;
                 CanLoadMore = false;
                 IsEmpty = false;
                 var result = await site.LiveSite.GetRecommendRooms(Page);
-                foreach (var item in result.Rooms)
-                {
-                    Items.Add(item);
-                }
+                // 整页一次替换集合，避免逐条 Add 的几十次通知与网格反复测量
+                Items = new ObservableCollection<Core.Models.LiveRoomItem>(Items.Concat(result.Rooms));
                 IsEmpty = Items.Count == 0;
                 CanLoadMore = result.HasMore;
                 Page++;
@@ -67,6 +71,7 @@ namespace AllLive.UWP.ViewModels
 
         public override void Refresh()
         {
+            if (Loading) return;
             base.Refresh();
             Items.Clear();
             LoadData();

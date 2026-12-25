@@ -18,11 +18,37 @@ namespace AllLive.UWP.Helper
         // 串行化所有数据库访问，防止多线程/多 Task 并发竞争
         private static readonly object _syncLock = new object();
 
-        public async static Task InitializeDatabase()
+        private static Task _initTask;
+        private static readonly object _initLock = new object();
+
+        /// <summary>
+        /// 启动数据库初始化（后台线程执行建表/索引，只执行一次）。
+        /// 启动时不等待它，先建窗口；用数据库的方法经 EnsureInitialized 等它完成。
+        /// </summary>
+        public static Task InitializeDatabase()
         {
-            await ApplicationData.Current.LocalFolder.CreateFileAsync("alllive.db", CreationCollisionOption.OpenIfExists);
+            lock (_initLock)
+            {
+                if (_initTask == null)
+                {
+                    _initTask = Task.Run(() => InitializeDatabaseSync());
+                }
+                return _initTask;
+            }
+        }
+
+        private static void EnsureInitialized()
+        {
+            var task = InitializeDatabase();
+            if (!task.IsCompleted)
+            {
+                task.GetAwaiter().GetResult();
+            }
+        }
+
+        private static void InitializeDatabaseSync()
+        {
             string dbPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, "alllive.db");
-            // 添加 UTF-8 编码支持
             var connectionString = new SqliteConnectionStringBuilder
             {
                 DataSource = dbPath,
@@ -49,19 +75,15 @@ watch_time DATETIME);
                 {
                     return;
                 }
-
                 var connection = new SqliteConnection(connectionString);
                 var initialized = false;
                 try
                 {
                     connection.Open();
-
                     using (var createTable = new SqliteCommand(tableCommand, connection))
                     {
                         createTable.ExecuteNonQuery();
                     }
-
-                    // 创建索引加速 room_id + site_name 查询
                     using (var indexCmd = new SqliteCommand("CREATE INDEX IF NOT EXISTS idx_favorite_room_site ON Favorite(room_id, site_name)", connection))
                     {
                         indexCmd.ExecuteNonQuery();
@@ -70,9 +92,6 @@ watch_time DATETIME);
                     {
                         indexCmd.ExecuteNonQuery();
                     }
-
-                    System.Diagnostics.Trace.WriteLine("[DatabaseHelper.InitializeDatabase] 数据库初始化完成，索引已创建");
-
                     db = connection;
                     initialized = true;
                 }
@@ -88,6 +107,7 @@ watch_time DATETIME);
 
         public static void AddFavorite(FavoriteItem item)
         {
+            EnsureInitialized();
             // 空值检查
             if (string.IsNullOrEmpty(item.RoomID) || string.IsNullOrEmpty(item.SiteName))
             {
@@ -114,6 +134,7 @@ watch_time DATETIME);
 
         public static long? CheckFavorite(string roomId, string siteName)
         {
+            EnsureInitialized();
             if (string.IsNullOrEmpty(roomId) || string.IsNullOrEmpty(siteName))
             {
                 return null;
@@ -144,6 +165,7 @@ watch_time DATETIME);
 
         public static void DeleteFavorite(long id)
         {
+            EnsureInitialized();
             lock (_syncLock)
             {
                 System.Diagnostics.Trace.WriteLine($"[DatabaseHelper.DeleteFavorite] 删除收藏: id={id}");
@@ -159,6 +181,7 @@ watch_time DATETIME);
 
         public static void DeleteFavorite()
         {
+            EnsureInitialized();
             lock (_syncLock)
             {
                 System.Diagnostics.Trace.WriteLine("[DatabaseHelper.DeleteFavorite] 清空所有收藏");
@@ -173,6 +196,7 @@ watch_time DATETIME);
 
         public static Task<List<FavoriteItem>> GetFavorites()
         {
+            EnsureInitialized();
             return Task.Run(() =>
             {
                 lock (_syncLock)
@@ -200,6 +224,7 @@ watch_time DATETIME);
 
         public static void AddHistory(HistoryItem item)
         {
+            EnsureInitialized();
             // 空值检查，防止 SQLite 参数绑定失败
             if (string.IsNullOrEmpty(item.RoomID) || string.IsNullOrEmpty(item.SiteName))
             {
@@ -248,6 +273,7 @@ watch_time DATETIME);
         /// </summary>
         public static bool ImportHistory(HistoryItem item)
         {
+            EnsureInitialized();
             if (string.IsNullOrEmpty(item.RoomID) || string.IsNullOrEmpty(item.SiteName))
             {
                 return false;
@@ -300,6 +326,7 @@ watch_time DATETIME);
 
         public static long? CheckHistory(string roomId, string siteName)
         {
+            EnsureInitialized();
             if (string.IsNullOrEmpty(roomId) || string.IsNullOrEmpty(siteName))
             {
                 return null;
@@ -330,6 +357,7 @@ watch_time DATETIME);
 
         public static void DeleteHistory(long id)
         {
+            EnsureInitialized();
             lock (_syncLock)
             {
                 System.Diagnostics.Trace.WriteLine($"[DatabaseHelper.DeleteHistory] 删除历史: id={id}");
@@ -345,6 +373,7 @@ watch_time DATETIME);
 
         public static void DeleteHistory()
         {
+            EnsureInitialized();
             lock (_syncLock)
             {
                 System.Diagnostics.Trace.WriteLine("[DatabaseHelper.DeleteHistory] 清空所有历史");
@@ -359,6 +388,7 @@ watch_time DATETIME);
 
         public static Task<List<HistoryItem>> GetHistory()
         {
+            EnsureInitialized();
             return Task.Run(() =>
             {
                 lock (_syncLock)
