@@ -12,7 +12,7 @@ namespace AllLive.UWP.ViewModels
         public SearchVM()
         {
             List<SearchItemVM> ls = new List<SearchItemVM>();
-            foreach (var item in MainVM.Sites)
+            foreach (var item in MainVM.OrderedSites())
             {
                 ls.Add(new SearchItemVM(item));
             }
@@ -24,6 +24,19 @@ namespace AllLive.UWP.ViewModels
         {
             get { return items; }
             set { items = value; DoPropertyChanged("Items"); }
+        }
+
+        /// <summary>平台顺序变更后即时重排 tab，保留已有搜索结果。</summary>
+        public void ReorderSites()
+        {
+            var ordered = MainVM.OrderedSites()
+                .Select(site => Items.FirstOrDefault(i => i.site == site))
+                .Where(i => i != null)
+                .ToList();
+            if (!ordered.SequenceEqual(Items))
+            {
+                Items = ordered;
+            }
         }
      
     }

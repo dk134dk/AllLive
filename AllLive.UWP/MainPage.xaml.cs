@@ -39,7 +39,9 @@ namespace AllLive.UWP
 
             this.NavigationCacheMode = NavigationCacheMode.Enabled;
             this.InitializeComponent();
+            ApplyNavOrder();
             MessageCenter.UpdatePanelDisplayModeEvent += MessageCenter_UpdatePanelDisplayModeEvent;
+            MessageCenter.UpdateNavOrderEvent += (s, e) => ApplyNavOrder();
             this.KeyDown += MainPage_KeyDown;
             SetPaneMode();
         }
@@ -103,9 +105,37 @@ namespace AllLive.UWP
             // _ = CheckUpdate();
         }
 
+        /// <summary>按设置重排导航菜单项（左边栏/上边栏共用），保留当前选中项。</summary>
+        private void ApplyNavOrder()
+        {
+            var order = MainVM.OrderedNavTags();
+            var items = navigationView.MenuItems
+                .OfType<Microsoft.UI.Xaml.Controls.NavigationViewItem>()
+                .ToList();
+            if (items.Count == 0) return;
+            var selected = navigationView.SelectedItem;
+            var sorted = items
+                .OrderBy(i =>
+                {
+                    var idx = order.IndexOf(i.Tag?.ToString());
+                    return idx < 0 ? order.Count : idx;
+                })
+                .ToList();
+            navigationView.MenuItems.Clear();
+            foreach (var item in sorted)
+            {
+                navigationView.MenuItems.Add(item);
+            }
+            if (selected != null)
+            {
+                navigationView.SelectedItem = selected;
+            }
+        }
+
         private void NavigationView_SelectionChanged(Microsoft.UI.Xaml.Controls.NavigationView sender, Microsoft.UI.Xaml.Controls.NavigationViewSelectionChangedEventArgs args)
         {
             var item = args.SelectedItem as Microsoft.UI.Xaml.Controls.NavigationViewItem;
+            if (item == null || item.Tag == null) return;
             if (item.Tag.ToString() == "设置" || item.Tag.ToString() == "Settings")
             {
                 item.Tag = "SettingsPage";

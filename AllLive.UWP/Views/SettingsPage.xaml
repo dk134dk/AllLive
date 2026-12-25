@@ -116,8 +116,24 @@
                             <TextBlock
                                 Margin="0,0,0,8"
                                 FontSize="12"
-                                Foreground="Gray">推荐与分类页的平台排列顺序，重启应用后生效</TextBlock>
+                                Foreground="Gray">推荐、分类与搜索页的平台排列顺序，搜索默认选中排第一的平台，改完即时生效</TextBlock>
                             <StackPanel x:Name="SiteOrderPanel" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid
+                        Margin="0,8,0,0"
+                        Padding="8,12"
+                        Background="{ThemeResource LayerFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="4">
+                        <StackPanel>
+                            <TextBlock>导航顺序</TextBlock>
+                            <TextBlock
+                                Margin="0,0,0,8"
+                                FontSize="12"
+                                Foreground="Gray">左边栏/上边栏菜单的排列顺序，设置入口固定在底部，改完即时生效</TextBlock>
+                            <StackPanel x:Name="NavOrderPanel" />
                         </StackPanel>
                     </Grid>
                     <Grid

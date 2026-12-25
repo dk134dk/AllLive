@@ -36,6 +36,16 @@ namespace AllLive.UWP.Views
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            searchVM.ReorderSites();
+            // 默认平台：上次搜索选的平台；没选过则平台顺序第一位
+            // （把斗鱼调到平台顺序第一，搜索默认就是斗鱼）。
+            var lastSite = SettingHelper.GetValue<int>(SettingHelper.LAST_SEARCH_SITE, -1);
+            var target = searchVM.Items.FirstOrDefault(i => (int)i.site.SiteType == lastSite)
+                ?? searchVM.Items.FirstOrDefault();
+            if (target != null && pivot.SelectedItem != target)
+            {
+                pivot.SelectedItem = target;
+            }
             MessageCenter.ChangeTitle("直播间搜索");
             if (e.NavigationMode == NavigationMode.New)
             {
@@ -97,6 +107,11 @@ namespace AllLive.UWP.Views
 
         private void pivot_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            var selected = pivot.SelectedItem as SearchItemVM;
+            if (selected != null)
+            {
+                SettingHelper.SetValue(SettingHelper.LAST_SEARCH_SITE, (int)selected.site.SiteType);
+            }
             if (pivot.SelectedItem == null || string.IsNullOrEmpty(searchBox.Text)) return;
             var vm = pivot.SelectedItem as SearchItemVM;
             if (vm.Loading == false && vm.Items.Count == 0)

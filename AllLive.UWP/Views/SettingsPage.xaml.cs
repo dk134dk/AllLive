@@ -155,8 +155,10 @@ namespace AllLive.UWP.Views
                 });
             });
 
-            //平台顺序（推荐/分类页共用，重启后生效）
+            //平台顺序（推荐/分类/搜索页共用，即时生效）
             RefreshSiteOrderPanel();
+            //导航顺序（左边栏/上边栏共用，即时生效）
+            RefreshNavOrderPanel();
 
             //鼠标侧键返回
             swMouseClosePage.IsOn = SettingHelper.GetValue<bool>(SettingHelper.MOUSE_BACK, true);
@@ -302,6 +304,47 @@ namespace AllLive.UWP.Views
             ordered[target] = tmp;
             MainVM.SaveSiteOrder(ordered);
             RefreshSiteOrderPanel();
+        }
+
+        private void RefreshNavOrderPanel()
+        {
+            NavOrderPanel.Children.Clear();
+            var ordered = MainVM.OrderedNavTags();
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                var name = MainVM.NavItems.First(n => n.Item1 == ordered[i]).Item2;
+                var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
+                var btnUp = new Button { Content = "上移", Margin = new Thickness(4, 0, 0, 0), IsEnabled = i > 0, Tag = i };
+                btnUp.Click += NavOrderMove_Click;
+                Grid.SetColumn(btnUp, 1);
+                row.Children.Add(btnUp);
+                var btnDown = new Button { Content = "下移", Margin = new Thickness(4, 0, 0, 0), IsEnabled = i < ordered.Count - 1, Tag = i };
+                btnDown.Click += NavOrderMove_Click;
+                Grid.SetColumn(btnDown, 2);
+                row.Children.Add(btnDown);
+                NavOrderPanel.Children.Add(row);
+            }
+        }
+
+        private void NavOrderMove_Click(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            if (btn == null || !(btn.Tag is int)) return;
+            var index = (int)btn.Tag;
+            var delta = btn.Content.ToString() == "上移" ? -1 : 1;
+            var ordered = MainVM.OrderedNavTags();
+            var target = index + delta;
+            if (target < 0 || target >= ordered.Count) return;
+            var tmp = ordered[index];
+            ordered[index] = ordered[target];
+            ordered[target] = tmp;
+            MainVM.SaveNavOrder(ordered);
+            RefreshNavOrderPanel();
+            MessageCenter.UpdateNavOrder();
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)

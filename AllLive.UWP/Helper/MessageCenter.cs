@@ -27,6 +27,7 @@ namespace AllLive.UWP.Helper
         public static event EventHandler<bool> HideTitlebarEvent;
         public static event EventHandler UpdateFavoriteEvent;
         public static event EventHandler UpdatePanelDisplayModeEvent;
+        public static event EventHandler UpdateNavOrderEvent;
         public async static void OpenLiveRoom(ILiveSite liveSite, LiveRoomItem item)
         {
             var arg = new PageArgs()
@@ -153,6 +154,10 @@ namespace AllLive.UWP.Helper
         public static void UpdatePanelDisplayMode()
         {
             UpdatePanelDisplayModeEvent?.Invoke(null, new EventArgs());
+        }
+        public static void UpdateNavOrder()
+        {
+            UpdateNavOrderEvent?.Invoke(null, new EventArgs());
         }
         public static async Task<bool> BiliBiliLogin()
         {

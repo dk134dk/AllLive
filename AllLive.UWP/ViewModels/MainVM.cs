@@ -81,6 +81,47 @@ namespace AllLive.UWP.ViewModels
                 string.Join(",", ordered.Select(s => ((int)s.SiteType).ToString())));
         }
 
+        /// <summary>可排序的导航项（Tag 与 MainPage.xaml 中 NavigationViewItem 一致）。</summary>
+        public static readonly List<Tuple<string, string>> NavItems = new List<Tuple<string, string>>
+        {
+            Tuple.Create("RecomendPage", "推荐"),
+            Tuple.Create("CategoryPage", "分类"),
+            Tuple.Create("FavoritePage", "关注"),
+            Tuple.Create("HistoryPage", "历史"),
+            Tuple.Create("SyncPage", "同步"),
+        };
+
+        /// <summary>按用户设置的导航顺序返回 Tag 列表，未设置/缺失项按默认顺序补齐。</summary>
+        public static List<string> OrderedNavTags()
+        {
+            var orderText = SettingHelper.GetValue<string>(SettingHelper.NAV_ORDER, string.Empty);
+            var result = new List<string>();
+            if (!string.IsNullOrEmpty(orderText))
+            {
+                foreach (var part in orderText.Split(','))
+                {
+                    var tag = part.Trim();
+                    if (NavItems.Any(n => n.Item1 == tag) && !result.Contains(tag))
+                    {
+                        result.Add(tag);
+                    }
+                }
+            }
+            foreach (var item in NavItems)
+            {
+                if (!result.Contains(item.Item1))
+                {
+                    result.Add(item.Item1);
+                }
+            }
+            return result;
+        }
+
+        public static void SaveNavOrder(List<string> orderedTags)
+        {
+            SettingHelper.SetValue(SettingHelper.NAV_ORDER, string.Join(",", orderedTags));
+        }
+
     }
     public class Site
     {

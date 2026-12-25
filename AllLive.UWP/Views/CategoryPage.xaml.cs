@@ -33,6 +33,12 @@ namespace AllLive.UWP.Views
             this.NavigationCacheMode = NavigationCacheMode.Enabled;
             this.InitializeComponent();
         }
+        protected override void OnNavigatedTo(NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+            categoryVM.ReorderSites();
+        }
+
         private void pivot_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (pivot.SelectedItem == null) return;

@@ -34,6 +34,12 @@ namespace AllLive.UWP.Views
             this.InitializeComponent();
         }
 
+        protected override void OnNavigatedTo(NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+            recomendVM.ReorderSites();
+        }
+
         private void MyAdaptiveGridView_ItemClick(object sender, ItemClickEventArgs e)
         {
             var item = e.ClickedItem as AllLive.Core.Models.LiveRoomItem;
