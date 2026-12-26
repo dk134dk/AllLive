@@ -22,6 +22,7 @@ using Windows.UI.ViewManagement;
 using Windows.UI.Popups;
 using Windows.System.Display;
 using System.Threading.Tasks;
+using System.Net.Http;
 using Windows.Storage;
 using Windows.Graphics.Imaging;
 using Windows.UI.Xaml.Media.Imaging;
@@ -54,6 +55,7 @@ namespace AllLive.UWP.Views
 
         DisplayRequest dispRequest;
         PageArgs pageArgs;
+        private string _currentRoomId;
         //当前处于小窗
         private bool isMini = false;
         // 用户手动隐藏右侧互动栏（与全屏/全窗口的自动隐藏区分，退出全屏后保持隐藏）
@@ -927,6 +929,8 @@ namespace AllLive.UWP.Views
                 UpdateSuperChatEmptyText(siteInfo.Name);
 
                 var data = pageArgs.Data as LiveRoomItem;
+                _currentRoomId = data.RoomID;
+                GridSendDanmaku.Visibility = siteInfo.Name == "斗鱼直播" ? Visibility.Visible : Visibility.Collapsed;
                 MessageCenter.ChangeTitle("", pageArgs.Site);
 
                 liveRoomVM.LoadData(pageArgs.Site, data.RoomID);
@@ -1349,6 +1353,70 @@ namespace AllLive.UWP.Views
             SettingHelper.SetValue<int>(SettingHelper.LiveDanmaku.FONT_WEIGHT, level);
         }
 
+        private void TxtSendDanmaku_KeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key == Windows.System.VirtualKey.Enter)
+            {
+                e.Handled = true;
+                BtnSendDanmaku_Click(sender, e);
+            }
+        }
+
+        // 斗鱼发弹幕：走网页版接口，带登录 Cookie。接口细节可能随斗鱼调整，
+        // 失败时把服务端返回记录到日志（LogHelper 会脱敏）便于定位。
+        private async void BtnSendDanmaku_Click(object sender, RoutedEventArgs e)
+        {
+            var content = TxtSendDanmaku.Text?.Trim();
+            if (string.IsNullOrEmpty(content) || string.IsNullOrEmpty(_currentRoomId))
+            {
+                return;
+            }
+            var cookie = DouyuAccount.Instance.Cookie;
+            if (string.IsNullOrEmpty(cookie))
+            {
+                Utils.ShowMessageToast("请先登录斗鱼账号");
+                return;
+            }
+            BtnSendDanmaku.IsEnabled = false;
+            try
+            {
+                using (var client = new HttpClient())
+                using (var request = new HttpRequestMessage(HttpMethod.Post, "https://www.douyu.com/japi/proxy/webchat/sendChatMessage"))
+                {
+                    request.Headers.TryAddWithoutValidation("Cookie", cookie);
+                    request.Headers.TryAddWithoutValidation("Referer", $"https://www.douyu.com/{_currentRoomId}");
+                    request.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36");
+                    request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                    {
+                        { "rid", _currentRoomId },
+                        { "content", content },
+                    });
+                    using (var response = await client.SendAsync(request))
+                    {
+                        var body = await response.Content.ReadAsStringAsync();
+                        LogHelper.Log($"[DouyuSend] status={(int)response.StatusCode} body={body}", LogType.INFO);
+                        if (response.IsSuccessStatusCode && (body.Contains("\"error\":0") || body.Contains("\"error\": 0")))
+                        {
+                            TxtSendDanmaku.Text = "";
+                        }
+                        else
+                        {
+                            Utils.ShowMessageToast("发送失败，详情见日志");
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.Log("[DouyuSend] 发送弹幕异常", LogType.ERROR, ex);
+                Utils.ShowMessageToast("发送失败：" + ex.Message);
+            }
+            finally
+            {
+                BtnSendDanmaku.IsEnabled = true;
+            }
+        }
+
         private void Grid_Tapped(object sender, TappedRoutedEventArgs e)
         {
             // 右边栏开着时，点视频区域先收起右边栏，不切换底栏显隐
@@ -1751,6 +1819,8 @@ namespace AllLive.UWP.Views
                 liveRoomVM.SiteName = siteInfo.Name;
                 UpdateSuperChatEmptyText(siteInfo.Name);
                 RightPivot.SelectedIndex = 0;
+                _currentRoomId = item.RoomID;
+                GridSendDanmaku.Visibility = siteInfo.Name == "斗鱼直播" ? Visibility.Visible : Visibility.Collapsed;
                 liveRoomVM.LoadData(siteInfo.LiveSite, item.RoomID);
             }
             finally
