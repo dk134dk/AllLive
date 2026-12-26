@@ -150,16 +150,24 @@ namespace NSDanmaku.Controls
                 tb.FontFamily = new FontFamily(fontFamily);
             }
             tb.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            
-            var myBitmap = new CanvasRenderTarget(device, (float)tb.DesiredSize.Width, (float)tb.DesiredSize.Height, Danmaku.LogicalDpi);
-           
-            CanvasTextLayout canvasTextLayout = new CanvasTextLayout(device, model.text, fmt, (float)tb.DesiredSize.Width, (float)tb.DesiredSize.Height);
+
+            // 雅黑等字体的英文下伸部（g/y/p）会超出 TextBlock 测量高度，
+            // 位图按测量尺寸裁切会切掉下半部分；四周留出描边+下伸空间，
+            // 绘制时整体偏移，弹幕占位略增高但不裁字。
+            float pad = strokeWidth + size * 0.1f;
+            float padBottom = strokeWidth + size * 0.35f;
+            float bmpWidth = (float)tb.DesiredSize.Width + pad * 2;
+            float bmpHeight = (float)tb.DesiredSize.Height + pad + padBottom;
+            var myBitmap = new CanvasRenderTarget(device, bmpWidth, bmpHeight, Danmaku.LogicalDpi);
+
+            CanvasTextLayout canvasTextLayout = new CanvasTextLayout(device, model.text, fmt, bmpWidth, bmpHeight);
             
             CanvasGeometry combinedGeometry = CanvasGeometry.CreateText(canvasTextLayout);
 
             using (var ds = myBitmap.CreateDrawingSession())
             {
                 ds.Clear(Colors.Transparent);
+                ds.Transform = System.Numerics.Matrix3x2.CreateTranslation(pad, pad);
                 ds.DrawGeometry(combinedGeometry, GetBorderColor(model.color), strokeWidth,new CanvasStrokeStyle() {
                     DashStyle = CanvasDashStyle.Solid
                 });
