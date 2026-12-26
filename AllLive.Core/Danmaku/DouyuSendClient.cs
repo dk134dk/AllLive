@@ -102,7 +102,7 @@ namespace AllLive.Core.Danmaku
             _roomId = roomId;
             _cookie = cookie;
 
-            string serverUrl;
+            var serverUrls = new List<string>();
             using (var http = new HttpClient())
             {
                 var json = await http.GetStringAsync("https://www.douyu.com/swf_api/getProxyServer").ConfigureAwait(false);
@@ -111,13 +111,36 @@ namespace AllLive.Core.Danmaku
                 {
                     throw new Exception("获取斗鱼发送服务器失败");
                 }
-                var s = servers[new Random().Next(servers.Count)];
-                serverUrl = $"wss://{s["ip"]}:{s["port"]}/";
+                foreach (var s in servers)
+                {
+                    serverUrls.Add($"wss://{s["ip"]}:{s["port"]}/");
+                }
             }
-            OnDiagnostic?.Invoke($"[DouyuSend] connect {serverUrl} room={roomId}");
 
+            Exception lastError = null;
+            foreach (var serverUrl in serverUrls)
+            {
+                try
+                {
+                    await ConnectAndLoginAsync(serverUrl, roomId, cookie).ConfigureAwait(false);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    OnDiagnostic?.Invoke($"[DouyuSend] {serverUrl} 失败: {ex.Message}");
+                    DisposeSocket();
+                }
+            }
+            throw new Exception("连接斗鱼发送服务器失败：" + (lastError?.Message ?? ""));
+        }
+
+        private async Task ConnectAndLoginAsync(string serverUrl, string roomId, string cookie)
+        {
+            OnDiagnostic?.Invoke($"[DouyuSend] connect {serverUrl} room={roomId}");
             _loginTcs = new TaskCompletionSource<string>();
             _ws = new WebSocket(serverUrl);
+            _ws.Origin = "https://www.douyu.com";
             _ws.OnMessage += (sender, e) =>
             {
                 var pkg = ParseStt(e.RawData);
