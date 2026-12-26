@@ -155,7 +155,7 @@ namespace NSDanmaku.Controls
             // 位图按测量尺寸裁切会切掉下半部分；四周留出描边+下伸空间，
             // 绘制时整体偏移，弹幕占位略增高但不裁字。
             float pad = strokeWidth + size * 0.1f;
-            float padBottom = strokeWidth + size * 0.35f;
+            float padBottom = strokeWidth + size * 0.25f;
             float bmpWidth = (float)tb.DesiredSize.Width + pad * 2;
             float bmpHeight = (float)tb.DesiredSize.Height + pad + padBottom;
             var myBitmap = new CanvasRenderTarget(device, bmpWidth, bmpHeight, Danmaku.LogicalDpi);
@@ -181,7 +181,10 @@ namespace NSDanmaku.Controls
                 await im.SetSourceAsync(oStream);
             }
             image.Source = im;
-            image.Stretch = Stretch.Uniform;
+            // 显式尺寸：否则 Image 按行高 Uniform 缩放，留白会把字整体缩小
+            image.Width = bmpWidth;
+            image.Height = bmpHeight;
+            image.Stretch = Stretch.Fill;
             Grid grid = new Grid();
 
             grid.Tag = model;
