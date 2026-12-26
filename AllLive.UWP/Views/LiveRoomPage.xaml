@@ -456,30 +456,6 @@
                             加载中
                         </TextBlock>
                     </StackPanel>
-                    <Grid
-                        x:Name="GridFullSendDanmaku"
-                        Margin="16,0,16,64"
-                        HorizontalAlignment="Stretch"
-                        VerticalAlignment="Bottom"
-                        Visibility="Collapsed">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBox
-                            x:Name="TxtFullSendDanmaku"
-                            Background="#CC000000"
-                            Foreground="White"
-                            MaxLength="100"
-                            PlaceholderText="发送弹幕（斗鱼），回车发送，Esc 关闭"
-                            KeyDown="TxtFullSendDanmaku_KeyDown" />
-                        <Button
-                            x:Name="BtnFullSendDanmaku"
-                            Grid.Column="1"
-                            Margin="8,0,0,0"
-                            Click="BtnFullSendDanmaku_Click"
-                            Content="发送" />
-                    </Grid>
                     <Border
                         x:Name="ToolTip"
                         Padding="16"
@@ -696,16 +672,6 @@
                                         Click="BottomBtnRefresh_Click"
                                         ToolTipService.ToolTip="刷新">
                                         <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE72C;" />
-                                    </Button>
-                                    <Button
-                                        x:Name="PlayBtnSendDanmaku"
-                                        Width="48"
-                                        Height="48"
-                                        Background="Transparent"
-                                        Click="PlayBtnSendDanmaku_Click"
-                                        ToolTipService.ToolTip="发弹幕"
-                                        Visibility="Collapsed">
-                                        <FontIcon FontFamily="{StaticResource SegoeFluent}" Glyph="&#xE8BD;" />
                                     </Button>
                                     <Button
                                         x:Name="PlayBtnFollow"
@@ -1022,7 +988,6 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition />
-                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid
                     Padding="8"
@@ -1436,27 +1401,6 @@
                             </Grid>
                         </PivotItem>
                     </Pivot>
-                </Grid>
-                <Grid
-                    x:Name="GridSendDanmaku"
-                    Grid.Row="2"
-                    Margin="0,4,0,8"
-                    Visibility="Collapsed">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBox
-                        x:Name="TxtSendDanmaku"
-                        MaxLength="100"
-                        PlaceholderText="发送弹幕（斗鱼）"
-                        KeyDown="TxtSendDanmaku_KeyDown" />
-                    <Button
-                        x:Name="BtnSendDanmaku"
-                        Grid.Column="1"
-                        Margin="8,0,0,0"
-                        Click="BtnSendDanmaku_Click"
-                        Content="发送" />
                 </Grid>
             </Grid>
 

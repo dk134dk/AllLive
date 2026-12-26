@@ -54,8 +54,6 @@ namespace AllLive.UWP.Views
 
         DisplayRequest dispRequest;
         PageArgs pageArgs;
-        private string _currentRoomId;
-        private readonly AllLive.Core.Danmaku.DouyuSendClient _douyuSend = new AllLive.Core.Danmaku.DouyuSendClient();
         //当前处于小窗
         private bool isMini = false;
         // 用户手动隐藏右侧互动栏（与全屏/全窗口的自动隐藏区分，退出全屏后保持隐藏）
@@ -929,10 +927,6 @@ namespace AllLive.UWP.Views
                 UpdateSuperChatEmptyText(siteInfo.Name);
 
                 var data = pageArgs.Data as LiveRoomItem;
-                _currentRoomId = data.RoomID;
-                GridSendDanmaku.Visibility = siteInfo.Name == "斗鱼直播" ? Visibility.Visible : Visibility.Collapsed;
-                PlayBtnSendDanmaku.Visibility = GridSendDanmaku.Visibility;
-                PlayBtnSendDanmaku.Visibility = GridSendDanmaku.Visibility;
                 MessageCenter.ChangeTitle("", pageArgs.Site);
 
                 liveRoomVM.LoadData(pageArgs.Site, data.RoomID);
@@ -1355,100 +1349,6 @@ namespace AllLive.UWP.Views
             SettingHelper.SetValue<int>(SettingHelper.LiveDanmaku.FONT_WEIGHT, level);
         }
 
-        private void TxtSendDanmaku_KeyDown(object sender, KeyRoutedEventArgs e)
-        {
-            if (e.Key == Windows.System.VirtualKey.Enter)
-            {
-                e.Handled = true;
-                BtnSendDanmaku_Click(sender, e);
-            }
-        }
-
-        // 斗鱼发弹幕：走网页版 WebSocket 协议（见 DouyuSendClient），
-        // 右边栏输入框与全屏浮层输入框共用。失败只提示，不影响播放。
-        private async Task<bool> SendDouyuDanmakuAsync(string content)
-        {
-            if (string.IsNullOrEmpty(content) || string.IsNullOrEmpty(_currentRoomId))
-            {
-                return false;
-            }
-            var cookie = DouyuAccount.Instance.Cookie;
-            if (string.IsNullOrEmpty(cookie))
-            {
-                Utils.ShowMessageToast("请先登录斗鱼账号");
-                return false;
-            }
-            AllLive.Core.Danmaku.DouyuSendClient.OnDiagnostic = msg => LogHelper.Log(msg, LogType.INFO);
-            try
-            {
-                await _douyuSend.SendAsync(_currentRoomId, cookie, content);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                LogHelper.Log("[DouyuSend] 发送弹幕失败", LogType.ERROR, ex);
-                Utils.ShowMessageToast("发送失败：" + ex.Message);
-                return false;
-            }
-        }
-
-        private async void BtnSendDanmaku_Click(object sender, RoutedEventArgs e)
-        {
-            BtnSendDanmaku.IsEnabled = false;
-            try
-            {
-                if (await SendDouyuDanmakuAsync(TxtSendDanmaku.Text?.Trim()))
-                {
-                    TxtSendDanmaku.Text = "";
-                }
-            }
-            finally
-            {
-                BtnSendDanmaku.IsEnabled = true;
-            }
-        }
-
-        private void PlayBtnSendDanmaku_Click(object sender, RoutedEventArgs e)
-        {
-            GridFullSendDanmaku.Visibility = GridFullSendDanmaku.Visibility == Visibility.Visible
-                ? Visibility.Collapsed : Visibility.Visible;
-            if (GridFullSendDanmaku.Visibility == Visibility.Visible)
-            {
-                TxtFullSendDanmaku.Focus(FocusState.Programmatic);
-            }
-        }
-
-        private void TxtFullSendDanmaku_KeyDown(object sender, KeyRoutedEventArgs e)
-        {
-            if (e.Key == Windows.System.VirtualKey.Escape)
-            {
-                e.Handled = true;
-                GridFullSendDanmaku.Visibility = Visibility.Collapsed;
-            }
-            else if (e.Key == Windows.System.VirtualKey.Enter)
-            {
-                e.Handled = true;
-                BtnFullSendDanmaku_Click(sender, e);
-            }
-        }
-
-        private async void BtnFullSendDanmaku_Click(object sender, RoutedEventArgs e)
-        {
-            BtnFullSendDanmaku.IsEnabled = false;
-            try
-            {
-                if (await SendDouyuDanmakuAsync(TxtFullSendDanmaku.Text?.Trim()))
-                {
-                    TxtFullSendDanmaku.Text = "";
-                    GridFullSendDanmaku.Visibility = Visibility.Collapsed;
-                }
-            }
-            finally
-            {
-                BtnFullSendDanmaku.IsEnabled = true;
-            }
-        }
-
         private void Grid_Tapped(object sender, TappedRoutedEventArgs e)
         {
             // 右边栏开着时，点视频区域先收起右边栏，不切换底栏显隐
@@ -1851,8 +1751,6 @@ namespace AllLive.UWP.Views
                 liveRoomVM.SiteName = siteInfo.Name;
                 UpdateSuperChatEmptyText(siteInfo.Name);
                 RightPivot.SelectedIndex = 0;
-                _currentRoomId = item.RoomID;
-                GridSendDanmaku.Visibility = siteInfo.Name == "斗鱼直播" ? Visibility.Visible : Visibility.Collapsed;
                 liveRoomVM.LoadData(siteInfo.LiveSite, item.RoomID);
             }
             finally
