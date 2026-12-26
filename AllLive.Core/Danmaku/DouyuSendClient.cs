@@ -113,6 +113,7 @@ namespace AllLive.Core.Danmaku
                 }
                 foreach (var s in servers)
                 {
+                    serverUrls.Add($"ws://{s["ip"]}:{s["port"]}/");
                     serverUrls.Add($"wss://{s["ip"]}:{s["port"]}/");
                 }
             }
@@ -164,7 +165,7 @@ namespace AllLive.Core.Danmaku
             _ws.OnError += (sender, e) =>
             {
                 OnDiagnostic?.Invoke($"[DouyuSend] ws error {e.Message}");
-                _loginTcs?.TrySetException(new Exception(e.Message));
+                if (_loginTcs != null && _loginTcs.TrySetException(new Exception(e.Message))) { _loginTcs.Task.ContinueWith(x => { var _ = x.Exception; }); }
                 _chatTcs?.TrySetException(new Exception(e.Message));
             };
             _ws.OnClose += (sender, e) =>
