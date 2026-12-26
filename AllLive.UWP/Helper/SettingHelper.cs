@@ -178,6 +178,10 @@ namespace AllLive.UWP.Helper
             /// </summary>
             public const string FONT_WEIGHT = "LiveDanmuFontWeight";
             /// <summary>
+            /// 弹幕描边粗细 double，默认 2
+            /// </summary>
+            public const string STROKE_WIDTH = "LiveDanmuStrokeWidth";
+            /// <summary>
             /// 彩色弹幕 bool
             /// </summary>
             public const string COLOURFUL = "LiveDanmuColourful";

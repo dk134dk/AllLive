@@ -1148,6 +1148,12 @@ namespace AllLive.UWP.Views
                     xboxSettingsDMFontWeight.SelectedIndex = DanmuSettingFontWeight.SelectedIndex;
                 }
             });
+            //描边粗细
+            DanmuControl.DanmakuStrokeWidth = SettingHelper.GetValue<double>(SettingHelper.LiveDanmaku.STROKE_WIDTH, 2);
+            DanmuSettingStrokeWidth.ValueChanged += new RangeBaseValueChangedEventHandler((e, args) =>
+            {
+                SettingHelper.SetValue<double>(SettingHelper.LiveDanmaku.STROKE_WIDTH, DanmuSettingStrokeWidth.Value);
+            });
             //弹幕样式
             var danmuStyle = SettingHelper.GetValue<int>(SettingHelper.LiveDanmaku.BORDER_STYLE, 2);
             if (danmuStyle > 2)
